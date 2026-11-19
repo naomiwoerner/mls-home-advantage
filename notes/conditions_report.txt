@@ -1,0 +1,89 @@
+Derived measures report (inspect_conditions.py)
+
+== Row counts ==
+view 3145, Python 3145, distinct game_id in view 3145, missing on either side 0
+
+== Mismatches between view and Python (expect all 0) ==
+away base           0
+home_at_base        0
+travel_km           0
+tz_shift_h          0
+time_zones_crossed  0
+travel_direction    0
+altitude_diff_m     0
+outdoor             0
+
+== Sanity checks on the view ==
+NULLs in any measure: 0
+travel_km min / mean / max: 16.7 / 1609 / 4477.8
+tz_shift_h range: -3 to 3
+altitude_diff_m range: -1581 to 1581
+outdoor games: 2912   not at home base: 66
+
+== Games by time zones crossed and direction ==
+shape: (7, 3)
+┌────────────────────┬──────────────────┬──────┐
+│ time_zones_crossed ┆ travel_direction ┆ len  │
+│ ---                ┆ ---              ┆ ---  │
+│ i64                ┆ str              ┆ u32  │
+╞════════════════════╪══════════════════╪══════╡
+│ 0                  ┆ none             ┆ 1393 │
+│ 1                  ┆ eastward         ┆ 425  │
+│ 1                  ┆ westward         ┆ 420  │
+│ 2                  ┆ eastward         ┆ 294  │
+│ 2                  ┆ westward         ┆ 298  │
+│ 3                  ┆ eastward         ┆ 158  │
+│ 3                  ┆ westward         ┆ 157  │
+└────────────────────┴──────────────────┴──────┘
+
+== Games by travel distance band (planned Step 4 bands) ==
+shape: (4, 2)
+┌────────────────┬──────┐
+│ band           ┆ len  │
+│ ---            ┆ ---  │
+│ str            ┆ u32  │
+╞════════════════╪══════╡
+│ 1: <500        ┆ 355  │
+│ 2: 500-1,500   ┆ 1318 │
+│ 3: 1,500-3,000 ┆ 1086 │
+│ 4: >3,000      ┆ 386  │
+└────────────────┴──────┘
+
+== Spot checks (compare with a map) ==
+shape: (3, 10)
+┌────────┬────────────────────┬─────────────────────┬────────────────────────────┬──────────────────┬───────────┬────────────┬──────────────────┬─────────────────┬─────────┐
+│ season ┆ home               ┆ away                ┆ stadium                    ┆ away_base        ┆ travel_km ┆ tz_shift_h ┆ travel_direction ┆ altitude_diff_m ┆ outdoor │
+│ ---    ┆ ---                ┆ ---                 ┆ ---                        ┆ ---              ┆ ---       ┆ ---        ┆ ---              ┆ ---             ┆ ---     │
+│ i64    ┆ str                ┆ str                 ┆ str                        ┆ str              ┆ f64       ┆ i64        ┆ str              ┆ i64             ┆ bool    │
+╞════════╪════════════════════╪═════════════════════╪════════════════════════════╪══════════════════╪═══════════╪════════════╪══════════════════╪═════════════════╪═════════╡
+│ 2025   ┆ New York Red Bulls ┆ New York City FC    ┆ Red Bull Arena             ┆ Yankee Stadium   ┆ 21.5      ┆ 0          ┆ none             ┆ -1              ┆ true    │
+│ 2025   ┆ Colorado Rapids    ┆ Orlando City SC     ┆ Dick's Sporting Goods Park ┆ Inter&Co Stadium ┆ 2487.3    ┆ -2         ┆ westward         ┆ 1555            ┆ true    │
+│ 2025   ┆ Atlanta United FC  ┆ Seattle Sounders FC ┆ Mercedes-Benz Stadium      ┆ Lumen Field      ┆ 3504.1    ┆ 3          ┆ eastward         ┆ 297             ┆ false   │
+└────────┴────────────────────┴─────────────────────┴────────────────────────────┴──────────────────┴───────────┴────────────┴──────────────────┴─────────────────┴─────────┘
+
+== Longest trips ==
+shape: (3, 10)
+┌────────┬────────────────────────┬─────────────────────┬───────────────┬───────────────┬───────────┬────────────┬──────────────────┬─────────────────┬─────────┐
+│ season ┆ home                   ┆ away                ┆ stadium       ┆ away_base     ┆ travel_km ┆ tz_shift_h ┆ travel_direction ┆ altitude_diff_m ┆ outdoor │
+│ ---    ┆ ---                    ┆ ---                 ┆ ---           ┆ ---           ┆ ---       ┆ ---        ┆ ---              ┆ ---             ┆ ---     │
+│ i64    ┆ str                    ┆ str                 ┆ str           ┆ str           ┆ f64       ┆ i64        ┆ str              ┆ i64             ┆ bool    │
+╞════════╪════════════════════════╪═════════════════════╪═══════════════╪═══════════════╪═══════════╪════════════╪══════════════════╪═════════════════╪═════════╡
+│ 2024   ┆ Vancouver Whitecaps FC ┆ Inter Miami CF      ┆ BC Place      ┆ Chase Stadium ┆ 4477.8    ┆ -3         ┆ westward         ┆ 13              ┆ false   │
+│ 2022   ┆ Seattle Sounders FC    ┆ Inter Miami CF      ┆ Lumen Field   ┆ Chase Stadium ┆ 4364.2    ┆ -3         ┆ westward         ┆ 6               ┆ true    │
+│ 2025   ┆ Inter Miami CF         ┆ Seattle Sounders FC ┆ Chase Stadium ┆ Lumen Field   ┆ 4364.2    ┆ 3          ┆ eastward         ┆ -6              ┆ true    │
+└────────┴────────────────────────┴─────────────────────┴───────────────┴───────────────┴───────────┴────────────┴──────────────────┴─────────────────┴─────────┘
+
+== Shortest trips ==
+shape: (3, 10)
+┌────────┬────────────────┬────────────────┬────────────────────────────┬────────────────────────────┬───────────┬────────────┬──────────────────┬─────────────────┬─────────┐
+│ season ┆ home           ┆ away           ┆ stadium                    ┆ away_base                  ┆ travel_km ┆ tz_shift_h ┆ travel_direction ┆ altitude_diff_m ┆ outdoor │
+│ ---    ┆ ---            ┆ ---            ┆ ---                        ┆ ---                        ┆ ---       ┆ ---        ┆ ---              ┆ ---             ┆ ---     │
+│ i64    ┆ str            ┆ str            ┆ str                        ┆ str                        ┆ f64       ┆ i64        ┆ str              ┆ i64             ┆ bool    │
+╞════════╪════════════════╪════════════════╪════════════════════════════╪════════════════════════════╪═══════════╪════════════╪══════════════════╪═════════════════╪═════════╡
+│ 2018   ┆ LA Galaxy      ┆ Los Angeles FC ┆ Dignity Health Sports Park ┆ BMO Stadium                ┆ 16.7      ┆ 0          ┆ none             ┆ -41             ┆ true    │
+│ 2018   ┆ Los Angeles FC ┆ LA Galaxy      ┆ BMO Stadium                ┆ Dignity Health Sports Park ┆ 16.7      ┆ 0          ┆ none             ┆ 41              ┆ true    │
+│ 2018   ┆ LA Galaxy      ┆ Los Angeles FC ┆ Dignity Health Sports Park ┆ BMO Stadium                ┆ 16.7      ┆ 0          ┆ none             ┆ -41             ┆ true    │
+└────────┴────────────────┴────────────────┴────────────────────────────┴────────────────────────────┴───────────┴────────────┴──────────────────┴─────────────────┴─────────┘
+
+== Result ==
+PASS: view matches Python for every game

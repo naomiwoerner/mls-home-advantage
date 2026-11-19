@@ -1,0 +1,188 @@
+======================================================================
+Games checked: 3145 (seasons [2017, 2018, 2019, 2022, 2023, 2024, 2025])
+Games without weather at kickoff hour: 0
+Games with unknown roof status: 0
+
+======================================================================
+1. WEATHER EXTREMES AT KICKOFF (UTC time shown; local evening = next UTC day)
+======================================================================
+shape: (1, 6)
+┌──────────┬──────────┬─────────┬─────────┬──────────┬──────────┐
+│ temp_min ┆ temp_max ┆ hum_min ┆ hum_max ┆ rain_max ┆ wind_max │
+│ ---      ┆ ---      ┆ ---     ┆ ---     ┆ ---      ┆ ---      │
+│ f64      ┆ f64      ┆ i64     ┆ i64     ┆ f64      ┆ f64      │
+╞══════════╪══════════╪═════════╪═════════╪══════════╪══════════╡
+│ -16.9    ┆ 39.3     ┆ 5       ┆ 100     ┆ 21.6     ┆ 40.0     │
+└──────────┴──────────┴─────────┴─────────┴──────────┴──────────┘
+
+Coldest kickoffs:
+shape: (5, 12)
+┌────────────┬─────────────────────────┬──────┬──────┬──────────────────┬─────────────┬───────┬────────────────┬──────────────────────┬──────────────────────┬───────────────┬────────────────┐
+│ game_id    ┆ date_time_utc           ┆ home ┆ away ┆ stadium_name     ┆ city        ┆ roof  ┆ temperature_2m ┆ apparent_temperature ┆ relative_humidity_2m ┆ precipitation ┆ wind_speed_10m │
+│ ---        ┆ ---                     ┆ ---  ┆ ---  ┆ ---              ┆ ---         ┆ ---   ┆ ---            ┆ ---                  ┆ ---                  ┆ ---           ┆ ---            │
+│ str        ┆ str                     ┆ str  ┆ str  ┆ str              ┆ str         ┆ bool  ┆ f64            ┆ f64                  ┆ i64                  ┆ f64           ┆ f64            │
+╞════════════╪═════════════════════════╪══════╪══════╪══════════════════╪═════════════╪═══════╪════════════════╪══════════════════════╪══════════════════════╪═══════════════╪════════════════╡
+│ Xj5Y3kblQb ┆ 2017-03-12 00:00:00 UTC ┆ MTL  ┆ SEA  ┆ Stade Olympique  ┆ Montreal    ┆ true  ┆ -16.9          ┆ -23.2                ┆ 51                   ┆ 0.0           ┆ 15.8           │
+│ 9vQ2yJGmqK ┆ 2018-03-17 19:00:00 UTC ┆ MTL  ┆ TOR  ┆ Stade Olympique  ┆ Montreal    ┆ true  ┆ -9.0           ┆ -14.0                ┆ 40                   ┆ 0.0           ┆ 14.9           │
+│ 0Oq6djL7M6 ┆ 2018-04-01 00:00:00 UTC ┆ MIN  ┆ ATL  ┆ TCF Bank Stadium ┆ Minneapolis ┆ false ┆ -6.9           ┆ -13.1                ┆ 56                   ┆ 0.0           ┆ 18.4           │
+│ ljqEmPVEqx ┆ 2025-03-02 01:30:00 UTC ┆ MIN  ┆ MTL  ┆ Allianz Field    ┆ St Paul     ┆ false ┆ -5.7           ┆ -9.6                 ┆ 54                   ┆ 0.0           ┆ 2.9            │
+│ Pk5LWxAOMO ┆ 2022-03-12 18:30:00 UTC ┆ CLB  ┆ TOR  ┆ Lower.com Field  ┆ Columbus    ┆ false ┆ -5.6           ┆ -12.0                ┆ 52                   ┆ 0.0           ┆ 27.5           │
+└────────────┴─────────────────────────┴──────┴──────┴──────────────────┴─────────────┴───────┴────────────────┴──────────────────────┴──────────────────────┴───────────────┴────────────────┘
+
+Hottest kickoffs:
+shape: (5, 12)
+┌────────────┬─────────────────────────┬──────┬──────┬──────────────────────┬─────────┬───────┬────────────────┬──────────────────────┬──────────────────────┬───────────────┬────────────────┐
+│ game_id    ┆ date_time_utc           ┆ home ┆ away ┆ stadium_name         ┆ city    ┆ roof  ┆ temperature_2m ┆ apparent_temperature ┆ relative_humidity_2m ┆ precipitation ┆ wind_speed_10m │
+│ ---        ┆ ---                     ┆ ---  ┆ ---  ┆ ---                  ┆ ---     ┆ ---   ┆ ---            ┆ ---                  ┆ ---                  ┆ ---           ┆ ---            │
+│ str        ┆ str                     ┆ str  ┆ str  ┆ str                  ┆ str     ┆ bool  ┆ f64            ┆ f64                  ┆ i64                  ┆ f64           ┆ f64            │
+╞════════════╪═════════════════════════╪══════╪══════╪══════════════════════╪═════════╪═══════╪════════════════╪══════════════════════╪══════════════════════╪═══════════════╪════════════════╡
+│ ljqErWdOQx ┆ 2023-08-21 00:30:00 UTC ┆ HOU  ┆ POR  ┆ Shell Energy Stadium ┆ Houston ┆ false ┆ 39.3           ┆ 39.8                 ┆ 28                   ┆ 0.0           ┆ 14.7           │
+│ 315VVwZn59 ┆ 2022-07-14 01:00:00 UTC ┆ FCD  ┆ NYC  ┆ Toyota Stadium       ┆ Frisco  ┆ false ┆ 37.5           ┆ 38.2                 ┆ 27                   ┆ 0.0           ┆ 7.7            │
+│ KPqjjZ0Bq6 ┆ 2025-07-26 00:30:00 UTC ┆ FCD  ┆ NYC  ┆ Toyota Stadium       ┆ Frisco  ┆ false ┆ 37.3           ┆ 37.6                 ┆ 27                   ┆ 0.0           ┆ 10.1           │
+│ Vj58n09mQ8 ┆ 2023-07-16 01:30:00 UTC ┆ ATX  ┆ SKC  ┆ Q2 Stadium           ┆ Austin  ┆ false ┆ 37.0           ┆ 37.3                 ┆ 27                   ┆ 0.0           ┆ 9.2            │
+│ vzqobwxj5a ┆ 2019-08-11 00:00:00 UTC ┆ FCD  ┆ MIN  ┆ Toyota Stadium       ┆ Frisco  ┆ false ┆ 36.4           ┆ 37.9                 ┆ 38                   ┆ 0.0           ┆ 14.7           │
+└────────────┴─────────────────────────┴──────┴──────┴──────────────────────┴─────────┴───────┴────────────────┴──────────────────────┴──────────────────────┴───────────────┴────────────────┘
+
+Driest kickoffs (lowest humidity):
+shape: (5, 12)
+┌────────────┬─────────────────────────┬──────┬──────┬─────────────────────────┬───────────────┬───────┬────────────────┬──────────────────────┬──────────────────────┬───────────────┬────────────────┐
+│ game_id    ┆ date_time_utc           ┆ home ┆ away ┆ stadium_name            ┆ city          ┆ roof  ┆ temperature_2m ┆ apparent_temperature ┆ relative_humidity_2m ┆ precipitation ┆ wind_speed_10m │
+│ ---        ┆ ---                     ┆ ---  ┆ ---  ┆ ---                     ┆ ---           ┆ ---   ┆ ---            ┆ ---                  ┆ ---                  ┆ ---           ┆ ---            │
+│ str        ┆ str                     ┆ str  ┆ str  ┆ str                     ┆ str           ┆ bool  ┆ f64            ┆ f64                  ┆ i64                  ┆ f64           ┆ f64            │
+╞════════════╪═════════════════════════╪══════╪══════╪═════════════════════════╪═══════════════╪═══════╪════════════════╪══════════════════════╪══════════════════════╪═══════════════╪════════════════╡
+│ Xj5Ypb3yMb ┆ 2025-06-15 01:30:00 UTC ┆ RSL  ┆ DCU  ┆ America First Field     ┆ Sandy         ┆ false ┆ 33.4           ┆ 28.6                 ┆ 5                    ┆ 0.0           ┆ 9.1            │
+│ zeQZyWmrqK ┆ 2022-02-27 22:00:00 UTC ┆ LAG  ┆ NYC  ┆ Dignity Health Sports   ┆ Carson        ┆ false ┆ 25.9           ┆ 21.7                 ┆ 6                    ┆ 0.0           ┆ 11.2           │
+│            ┆                         ┆      ┆      ┆ Park                    ┆               ┆       ┆                ┆                      ┆                      ┆               ┆                │
+│ N6MmbZAP5E ┆ 2025-07-27 01:30:00 UTC ┆ RSL  ┆ SJE  ┆ America First Field     ┆ Sandy         ┆ false ┆ 32.3           ┆ 26.0                 ┆ 6                    ┆ 0.0           ┆ 20.4           │
+│ odMXpbExMY ┆ 2025-04-13 01:30:00 UTC ┆ COL  ┆ SD   ┆ Dick's Sporting Goods   ┆ Commerce City ┆ false ┆ 26.0           ┆ 18.6                 ┆ 6                    ┆ 0.0           ┆ 26.0           │
+│            ┆                         ┆      ┆      ┆ Park                    ┆               ┆       ┆                ┆                      ┆                      ┆               ┆                │
+│ BLMvGdoR5x ┆ 2024-07-14 01:30:00 UTC ┆ COL  ┆ NYRB ┆ Dick's Sporting Goods   ┆ Commerce City ┆ false ┆ 35.2           ┆ 30.2                 ┆ 7                    ┆ 0.0           ┆ 14.6           │
+│            ┆                         ┆      ┆      ┆ Park                    ┆               ┆       ┆                ┆                      ┆                      ┆               ┆                │
+└────────────┴─────────────────────────┴──────┴──────┴─────────────────────────┴───────────────┴───────┴────────────────┴──────────────────────┴──────────────────────┴───────────────┴────────────────┘
+
+Wettest kickoffs (mm in the kickoff hour):
+shape: (5, 12)
+┌────────────┬─────────────────────────┬──────┬──────┬───────────────────────┬──────────┬───────┬────────────────┬──────────────────────┬──────────────────────┬───────────────┬────────────────┐
+│ game_id    ┆ date_time_utc           ┆ home ┆ away ┆ stadium_name          ┆ city     ┆ roof  ┆ temperature_2m ┆ apparent_temperature ┆ relative_humidity_2m ┆ precipitation ┆ wind_speed_10m │
+│ ---        ┆ ---                     ┆ ---  ┆ ---  ┆ ---                   ┆ ---      ┆ ---   ┆ ---            ┆ ---                  ┆ ---                  ┆ ---           ┆ ---            │
+│ str        ┆ str                     ┆ str  ┆ str  ┆ str                   ┆ str      ┆ bool  ┆ f64            ┆ f64                  ┆ i64                  ┆ f64           ┆ f64            │
+╞════════════╪═════════════════════════╪══════╪══════╪═══════════════════════╪══════════╪═══════╪════════════════╪══════════════════════╪══════════════════════╪═══════════════╪════════════════╡
+│ Xj5YzAdwqb ┆ 2024-04-28 00:30:00 UTC ┆ FCD  ┆ HOU  ┆ Toyota Stadium        ┆ Frisco   ┆ false ┆ 19.3           ┆ 22.5                 ┆ 98                   ┆ 21.6          ┆ 1.3            │
+│ BLMvvOOOMx ┆ 2019-05-19 00:30:00 UTC ┆ HOU  ┆ DCU  ┆ Shell Energy Stadium  ┆ Houston  ┆ false ┆ 24.4           ┆ 27.8                 ┆ 95                   ┆ 18.8          ┆ 16.6           │
+│ 0x5gVbkZM7 ┆ 2019-05-12 18:30:00 UTC ┆ ATL  ┆ ORL  ┆ Mercedes-Benz Stadium ┆ Atlanta  ┆ true  ┆ 19.3           ┆ 20.4                 ┆ 94                   ┆ 10.2          ┆ 13.1           │
+│ vzqozy1Z5a ┆ 2024-03-23 18:00:00 UTC ┆ NYRB ┆ MIA  ┆ Red Bull Arena        ┆ Harrison ┆ false ┆ 8.4            ┆ 5.3                  ┆ 97                   ┆ 9.2           ┆ 17.3           │
+│ zeQZyg3YqK ┆ 2022-09-01 01:22:00 UTC ┆ ORL  ┆ SEA  ┆ Inter&Co Stadium      ┆ Orlando  ┆ false ┆ 25.2           ┆ 30.5                 ┆ 90                   ┆ 8.5           ┆ 2.3            │
+└────────────┴─────────────────────────┴──────┴──────┴───────────────────────┴──────────┴───────┴────────────────┴──────────────────────┴──────────────────────┴───────────────┴────────────────┘
+
+Windiest kickoffs:
+shape: (5, 12)
+┌────────────┬─────────────────────────┬──────┬──────┬───────────────────────┬─────────────────┬───────┬────────────────┬──────────────────────┬──────────────────────┬───────────────┬────────────────┐
+│ game_id    ┆ date_time_utc           ┆ home ┆ away ┆ stadium_name          ┆ city            ┆ roof  ┆ temperature_2m ┆ apparent_temperature ┆ relative_humidity_2m ┆ precipitation ┆ wind_speed_10m │
+│ ---        ┆ ---                     ┆ ---  ┆ ---  ┆ ---                   ┆ ---             ┆ ---   ┆ ---            ┆ ---                  ┆ ---                  ┆ ---           ┆ ---            │
+│ str        ┆ str                     ┆ str  ┆ str  ┆ str                   ┆ str             ┆ bool  ┆ f64            ┆ f64                  ┆ i64                  ┆ f64           ┆ f64            │
+╞════════════╪═════════════════════════╪══════╪══════╪═══════════════════════╪═════════════════╪═══════╪════════════════╪══════════════════════╪══════════════════════╪═══════════════╪════════════════╡
+│ 9vQ2B0W9QK ┆ 2023-04-30 00:30:00 UTC ┆ SKC  ┆ MTL  ┆ Children's Mercy Park ┆ Kansas City     ┆ false ┆ 17.0           ┆ 9.8                  ┆ 43                   ┆ 0.0           ┆ 40.0           │
+│ e7MzoN295r ┆ 2024-04-27 17:45:00 UTC ┆ ATX  ┆ LAG  ┆ Q2 Stadium            ┆ Austin          ┆ false ┆ 25.8           ┆ 24.5                 ┆ 75                   ┆ 0.4           ┆ 39.1           │
+│ eV5DrbeAQK ┆ 2022-03-12 18:30:00 UTC ┆ MIA  ┆ LAFC ┆ Chase Stadium         ┆ Fort Lauderdale ┆ false ┆ 31.9           ┆ 28.8                 ┆ 37                   ┆ 0.1           ┆ 38.8           │
+│ KAqB2zvvqb ┆ 2019-04-27 21:00:00 UTC ┆ VAN  ┆ PHI  ┆ BC Place              ┆ Vancouver       ┆ true  ┆ 10.1           ┆ 3.6                  ┆ 51                   ┆ 0.0           ┆ 37.6           │
+│ jYQJ3AkPMG ┆ 2022-04-23 19:00:00 UTC ┆ FCD  ┆ HOU  ┆ Toyota Stadium        ┆ Frisco          ┆ false ┆ 26.6           ┆ 23.4                 ┆ 54                   ┆ 0.0           ┆ 37.4           │
+└────────────┴─────────────────────────┴──────┴──────┴───────────────────────┴─────────────────┴───────┴────────────────┴──────────────────────┴──────────────────────┴───────────────┴────────────────┘
+
+How many games sit in the tails (outdoor games only):
+shape: (1, 5)
+┌──────────┬───────────┬───────────────────┬─────────────────┬──────────────────┐
+│ below_0c ┆ above_35c ┆ humidity_below_10 ┆ rain_above_10mm ┆ wind_above_40kmh │
+│ ---      ┆ ---       ┆ ---               ┆ ---             ┆ ---              │
+│ u32      ┆ u32       ┆ u32               ┆ u32             ┆ u32              │
+╞══════════╪═══════════╪═══════════════════╪═════════════════╪══════════════════╡
+│ 30       ┆ 20        ┆ 11                ┆ 2               ┆ 0                │
+└──────────┴───────────┴───────────────────┴─────────────────┴──────────────────┘
+
+======================================================================
+2. ATTENDANCE
+======================================================================
+Games with attendance below 1000: 53 (zeros: 52)
+shape: (4, 2)
+┌─────────────┬─────┐
+│ season_name ┆ len │
+│ ---         ┆ --- │
+│ i64         ┆ u32 │
+╞═════════════╪═════╡
+│ 2022        ┆ 13  │
+│ 2023        ┆ 4   │
+│ 2024        ┆ 21  │
+│ 2025        ┆ 15  │
+└─────────────┴─────┘
+shape: (53, 6)
+┌────────────┬─────────────────────────┬──────┬──────┬────────────────────────────┬────────────┐
+│ game_id    ┆ date_time_utc           ┆ home ┆ away ┆ stadium_name               ┆ attendance │
+│ ---        ┆ ---                     ┆ ---  ┆ ---  ┆ ---                        ┆ ---        │
+│ str        ┆ str                     ┆ str  ┆ str  ┆ str                        ┆ i64        │
+╞════════════╪═════════════════════════╪══════╪══════╪════════════════════════════╪════════════╡
+│ gOMn97glQw ┆ 2022-06-26 19:00:00 UTC ┆ LAFC ┆ NYRB ┆ BMO Stadium                ┆ 0          │
+│ 2vQ1BA9OMr ┆ 2022-07-04 00:00:00 UTC ┆ MIN  ┆ RSL  ┆ Allianz Field              ┆ 0          │
+│ 4JMA7Aw1qK ┆ 2022-07-04 23:00:00 UTC ┆ ORL  ┆ DCU  ┆ Inter&Co Stadium           ┆ 16         │
+│ KAqBDABBMb ┆ 2022-07-09 17:00:00 UTC ┆ NYC  ┆ NER  ┆ Yankee Stadium             ┆ 0          │
+│ N6MmRyBx5E ┆ 2022-07-09 23:00:00 UTC ┆ CLT  ┆ NSH  ┆ Bank of America Stadium    ┆ 0          │
+│ NWMWPYEE5l ┆ 2022-07-10 02:24:00 UTC ┆ ORL  ┆ MIA  ┆ Inter&Co Stadium           ┆ 0          │
+│ gOMn9w6lQw ┆ 2022-07-31 00:00:00 UTC ┆ MIA  ┆ CIN  ┆ Chase Stadium              ┆ 0          │
+│ OlMlolr4QL ┆ 2022-08-06 23:30:00 UTC ┆ ORL  ┆ NER  ┆ Inter&Co Stadium           ┆ 0          │
+│ 2vQ1BmNbMr ┆ 2022-08-27 19:30:00 UTC ┆ MIN  ┆ HOU  ┆ Allianz Field              ┆ 0          │
+│ NPqxrReWM9 ┆ 2022-08-28 23:30:00 UTC ┆ ORL  ┆ NYC  ┆ Inter&Co Stadium           ┆ 0          │
+│ eVq3gmpvqW ┆ 2022-09-11 00:00:00 UTC ┆ CHI  ┆ MIA  ┆ SeatGeek Stadium           ┆ 0          │
+│ wvq9RmW1QW ┆ 2022-09-11 00:00:00 UTC ┆ SEA  ┆ ATX  ┆ Lumen Field                ┆ 0          │
+│ 7vQ7nmYLqD ┆ 2022-09-13 23:30:00 UTC ┆ MTL  ┆ CHI  ┆ Stade Saputo               ┆ 0          │
+│ e7MzEP8eQr ┆ 2023-06-08 00:30:00 UTC ┆ FCD  ┆ STL  ┆ Toyota Stadium             ┆ 0          │
+│ zeQZ0lLD5K ┆ 2023-08-20 23:30:00 UTC ┆ NYC  ┆ MIN  ┆ Citi Field                 ┆ 0          │
+│ a35rE6VwML ┆ 2023-09-24 17:00:00 UTC ┆ NYC  ┆ TOR  ┆ Red Bull Arena             ┆ 0          │
+│ xW5pEgj6qg ┆ 2023-09-25 04:25:00 UTC ┆ ATX  ┆ LAG  ┆ Q2 Stadium                 ┆ 0          │
+│ vzqozy1Z5a ┆ 2024-03-23 18:00:00 UTC ┆ NYRB ┆ MIA  ┆ Red Bull Arena             ┆ 0          │
+│ 315VzANE59 ┆ 2024-03-24 00:30:00 UTC ┆ STL  ┆ DCU  ┆ Energizer Park             ┆ 0          │
+│ gjMNr28kMK ┆ 2024-03-24 02:30:00 UTC ┆ LAFC ┆ NSH  ┆ BMO Stadium                ┆ 0          │
+│ KPqjzylnq6 ┆ 2024-03-30 20:00:00 UTC ┆ COL  ┆ LAFC ┆ Dick's Sporting Goods Park ┆ 0          │
+│ OlMlzy1EqL ┆ 2024-05-11 23:30:00 UTC ┆ NYRB ┆ NER  ┆ Red Bull Arena             ┆ 0          │
+│ KPqjzy8Rq6 ┆ 2024-05-16 01:30:00 UTC ┆ RSL  ┆ SEA  ┆ America First Field        ┆ 0          │
+│ raMyn09d5d ┆ 2024-05-29 23:30:00 UTC ┆ NYRB ┆ CLT  ┆ Red Bull Arena             ┆ 0          │
+│ 0Oq6egVA56 ┆ 2024-06-15 23:30:00 UTC ┆ NYRB ┆ NSH  ┆ Red Bull Arena             ┆ 0          │
+│ KAqBoZ3JQb ┆ 2024-07-18 00:30:00 UTC ┆ FCD  ┆ ATX  ┆ Toyota Stadium             ┆ 0          │
+│ KAqBoZ3BQb ┆ 2024-07-20 23:30:00 UTC ┆ ORL  ┆ NYC  ┆ Inter&Co Stadium           ┆ 0          │
+│ Oa5w6NR4M1 ┆ 2024-07-20 23:30:00 UTC ┆ MTL  ┆ TOR  ┆ Stade Saputo               ┆ 0          │
+│ Oa5w6Na4M1 ┆ 2024-07-20 23:30:00 UTC ┆ ATL  ┆ CLB  ┆ Mercedes-Benz Stadium      ┆ 0          │
+│ eVq3l3vVQW ┆ 2024-07-20 23:30:00 UTC ┆ NYRB ┆ CIN  ┆ Red Bull Arena             ┆ 0          │
+│ jYQJyrokqG ┆ 2024-07-20 23:30:00 UTC ┆ MIA  ┆ CHI  ┆ Chase Stadium              ┆ 0          │
+│ 0Oq6egAx56 ┆ 2024-07-21 00:30:00 UTC ┆ MIN  ┆ SJE  ┆ Allianz Field              ┆ 0          │
+│ 0x5gzY9PM7 ┆ 2024-07-21 00:30:00 UTC ┆ ATX  ┆ CLT  ┆ Q2 Stadium                 ┆ 0          │
+│ gOMnzN7lMw ┆ 2024-07-21 01:30:00 UTC ┆ COL  ┆ RSL  ┆ Dick's Sporting Goods Park ┆ 0          │
+│ 2lqReAxJ5r ┆ 2024-07-21 02:30:00 UTC ┆ SEA  ┆ LAFC ┆ Lumen Field                ┆ 0          │
+│ vzqozyDJ5a ┆ 2024-07-21 02:45:00 UTC ┆ LAG  ┆ POR  ┆ Dignity Health Sports Park ┆ 0          │
+│ odMXzAxxqY ┆ 2024-08-31 23:30:00 UTC ┆ CLT  ┆ ATL  ┆ Bank of America Stadium    ┆ 0          │
+│ raMyn0kA5d ┆ 2024-09-08 00:30:00 UTC ┆ HOU  ┆ LAFC ┆ Shell Energy Stadium       ┆ 0          │
+│ kRQajDwjMK ┆ 2025-05-04 19:00:00 UTC ┆ NYC  ┆ CIN  ┆ Citi Field                 ┆ 0          │
+│ 9vQ2bJeLQK ┆ 2025-05-24 23:30:00 UTC ┆ CLT  ┆ CLB  ┆ Bank of America Stadium    ┆ 0          │
+│ 7VqGbz1z5v ┆ 2025-05-28 23:30:00 UTC ┆ NYC  ┆ HOU  ┆ Yankee Stadium             ┆ 0          │
+│ 315VpbBYQ9 ┆ 2025-06-01 02:30:00 UTC ┆ LAG  ┆ RSL  ┆ Dignity Health Sports Park ┆ 0          │
+│ a35rjb745L ┆ 2025-07-19 23:30:00 UTC ┆ MTL  ┆ CHI  ┆ Stade Saputo               ┆ 0          │
+│ 4wM4b314qj ┆ 2025-07-26 02:30:00 UTC ┆ SD   ┆ NSH  ┆ Snapdragon Stadium         ┆ 0          │
+│ ljqEmPzoqx ┆ 2025-07-26 23:15:00 UTC ┆ MIA  ┆ CIN  ┆ Chase Stadium              ┆ 0          │
+│ BLMvjZvBMx ┆ 2025-07-26 23:30:00 UTC ┆ CLT  ┆ TOR  ┆ Bank of America Stadium    ┆ 0          │
+│ e7MzjDveMr ┆ 2025-07-26 23:30:00 UTC ┆ PHI  ┆ COL  ┆ Subaru Park                ┆ 0          │
+│ p6qbjAZbq0 ┆ 2025-07-26 23:30:00 UTC ┆ DCU  ┆ ATX  ┆ Audi Field                 ┆ 0          │
+│ zeQZpbZZ5K ┆ 2025-07-26 23:30:00 UTC ┆ ATL  ┆ SEA  ┆ Mercedes-Benz Stadium      ┆ 0          │
+│ XVqKzDlD50 ┆ 2025-07-27 00:30:00 UTC ┆ CHI  ┆ NYRB ┆ Soldier Field              ┆ 0          │
+│ Xj5YpbDaMb ┆ 2025-07-27 00:30:00 UTC ┆ STL  ┆ MIN  ┆ Energizer Park             ┆ 0          │
+│ jYQJmNRGqG ┆ 2025-08-30 23:30:00 UTC ┆ NYC  ┆ DCU  ┆ Yankee Stadium             ┆ 0          │
+│ 9YqdjNNRMv ┆ 2025-09-20 16:00:00 UTC ┆ NYC  ┆ CLT  ┆ Yankee Stadium             ┆ 0          │
+└────────────┴─────────────────────────┴──────┴──────┴────────────────────────────┴────────────┘
+Lowest attendances at or above the cutoff:
+shape: (5, 4)
+┌─────────────────────────┬──────┬────────────────────────────┬────────────┐
+│ date_time_utc           ┆ home ┆ stadium_name               ┆ attendance │
+│ ---                     ┆ ---  ┆ ---                        ┆ ---        │
+│ str                     ┆ str  ┆ str                        ┆ i64        │
+╞═════════════════════════╪══════╪════════════════════════════╪════════════╡
+│ 2018-03-17 17:30:00 UTC ┆ DCU  ┆ Maryland SoccerPlex        ┆ 5128       │
+│ 2019-05-09 00:00:00 UTC ┆ CHI  ┆ SeatGeek Stadium           ┆ 6074       │
+│ 2019-07-18 00:00:00 UTC ┆ CHI  ┆ SeatGeek Stadium           ┆ 7482       │
+│ 2024-04-21 01:30:00 UTC ┆ COL  ┆ Dick's Sporting Goods Park ┆ 7492       │
+│ 2018-05-09 23:30:00 UTC ┆ CLB  ┆ Historic Crew Stadium      ┆ 7683       │
+└─────────────────────────┴──────┴────────────────────────────┴────────────┘

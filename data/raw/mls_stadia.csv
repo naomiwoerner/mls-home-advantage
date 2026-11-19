@@ -1,0 +1,57 @@
+stadium_id,stadium_name,capacity,year_built,roof,turf,street,city,province,country,postal_code,latitude,longitude,field_x,field_y
+0x5g6ojM7O,Shell Energy Stadium,22039,2012,false,false,2200 Texas Avenue,Houston,Texas,USA,77590,29.7522,-95.3524,115,73
+0x5gJZjM7O,Chase Stadium,18000,2020,false,false,1350 NW 55th Street,Fort Lauderdale,Florida,USA,33309,26.1931,-80.1611,115,75
+2lqRRVnqr0,BMO Field,30991,2007,false,false,170 Princes' Boulevard,Toronto,Ontario,Canada,M6K 3C3,43.6328,-79.4186,115,74
+2vQ1eawQrA,Lower.com Field,20371,2021,false,false,96 Columbus Crew Way,Columbus,Ohio,USA,43215,39.9685,-83.0171,115,75
+4wM4ez45jB,Energizer Park,22423,2022,false,false,2100 Market Street,St. Louis,Missouri,USA,63103,38.6312,-90.2105,114,74
+7vQ7xbOMD1,BMO Stadium,22000,2018,false,false,3939 South Figueroa Street,Los Angeles,California,USA,90037,34.013,-118.285,115,75
+9Yqda07QvJ,Lumen Field,38500,2002,false,true,800 Occidental Avenue South,Seattle,Washington,USA,98134,47.5952,-122.3316,116,75
+9YqdkYR5vJ,SeatGeek Stadium,20000,2006,false,false,7000 South Harlem Avenue,Bridgeview,Illinois,USA,60455,41.7647,-87.8061,120,75
+9vQ2dvm5K6,Stade Olympique,61004,1976,true,true,4545 Pierre-de-Coubertin Avenue,Montreal,Quebec,Canada,H1V 0B2,45.558,-73.552,120,77
+9z5ka6gQA3,Dick's Sporting Goods Park,18081,2007,false,false,6000 Victory Way,Commerce City,Colorado,USA,80022,39.8056,-104.8919,120,75
+9z5ka8PQA3,Empower Field at Mile High,,,,,,,,,,,,,
+BLMvlGBqxe,Pratt & Whitney Stadium at Rentschler Field,38066,2003,false,false,615 Silver Lane,East Hartford,Connecticut,USA,06118,41.7597,-72.6189,,
+EGMP1135aY,ESPN Wide World of Sports Complex,,1997,false,false,700 S Victory Way,Reunion,Florida,USA,34747,28.3371,-81.556,120,75
+EGMPlN4MaY,Rose Bowl,,,,,,,,,,,,,
+KAqB9B75bg,M&T Bank Stadium,,,,,,,,,,,,,
+KAqBVWBqbg,Citi Field,41922,2009,false,false,41 Seaver Way,Flushing,New York,USA,11368,40.7569,-73.8458,110,70
+KAqBkLJQbg,Nippert Stadium,32250,1915,false,true,2700 Bearcat Way,Cincinnati,Ohio,USA,45219,39.131,-84.516,,
+KPqjRnYq6v,FedExField,82000,1997,false,false,1600 FedEx Way,Landover,Maryland,USA,20785,38.9078,-76.8644,,
+KXMe8pxQ64,Nissan Stadium,69143,1999,false,false,1 Titans Way,Nashville,Tennessee,USA,37213,36.1664,-86.7714,,
+KXMeOR2q64,Bank of America Stadium,,,false,true,800 S Mint Street,Charlotte,North Carolina,USA,28202,35.2258,-80.853,114,74
+NPqxy6XQ9d,Children's Mercy Park,18467,2011,false,false,1 Sporting Way,Kansas City,Kansas,USA,66111,39.1214,-94.821,120,75
+NWMW84L5lz,Red Bull Arena,25000,2010,false,false,600 Cape May Street,Harrison,New Jersey,USA,07029,40.7367,-74.1503,120,75
+NWMW8ZN5lz,Subaru Park,18500,2010,false,false,1 Stadium Drive,Chester,Pennsylvania,USA,19013,39.8322,-75.3789,120,75
+NWMW8pj5lz,Stade Saputo,19619,2008,false,false,4750 Sherbrooke Street E,Montreal,Quebec,Canada,H1V 3S8,45.5631,-73.5525,120,77
+NWMWoaeMlz,Mercedes-Benz Stadium,42500,2017,true,true,1 AMB Drive NW,Atlanta,Georgia,USA,30313,33.7556,-84.4,115,75
+Oa5wKLY514,TQL Stadium,26000,2021,false,false,1501 Central Pkwy,Cincinnati,Ohio,USA,45214,39.1114,-84.5222,110,75
+Oa5wKXY514,Snapdragon Stadium,,,,,,,,,,,,,
+Oa5wY94Q14,Stanford Stadium,50424,2006,false,false,625 Nelson Road,Stanford,California,USA,94305,37.4344,-122.1611,114,74
+Vj58BPwQ8n,Buck Shaw Stadium,10525,1962,false,false,500 El Camino Real,Santa Clara,California,USA,95053,37.3506,-121.9367,115,74
+Vj58W84M8n,PayPal Park,18000,2015,false,false,1123 Coleman Avenue,San Jose,California,USA,95110,37.3514,-121.925,115,74
+a35rBv45L6,Navy-Marine Corps Memorial Stadium,34000,1959,false,true,550 Taylor Avenue,Annapolis,Maryland,USA,21401,38.985,-76.507,,
+e7MzlRjqr0,America First Field,20213,2008,false,false,9256 State Street,Sandy,Utah,USA,84070,40.5829,-111.8932,120,75
+eV5Dz2JQKn,Levi's Stadium,68500,2014,false,false,4900 Marie P DeBartolo Way,Santa Clara,California,USA,95054,37.403,-121.97,115,75
+eV5DzVRQKn,TCF Bank Stadium,50805,2009,false,true,420 SE 23rd Avenue,Minneapolis,Minnesota,USA,55455,44.976,-93.225,,
+eVq32yn5WO,Yankee Stadium,28743,2009,false,false,1 East 161st Street,The Bronx,New York,USA,10451,40.8292,-73.9264,110,70
+eVq3aBjMWO,Los Angeles Memorial Coliseum,,,,,,,,,,,,,
+eVq3alGMWO,Toyota Stadium,20500,2005,false,false,9200 World Cup Way,Frisco,Texas,USA,75033,33.1544,-96.8353,117,74
+gOMnY6mQwN,Bobby Dodd Stadium,55000,1913,false,false,155 North Avenue Northwest,Atlanta,Georgia,USA,30313,33.7725,-84.3928,,
+gpMOzPrQzy,Camping World Stadium,19500,1936,false,true,1 Citrus Bowl Place,Orlando,Florida,USA,32805,28.5389,-81.4028,114,74
+gpMOzdEQzy,Soldier Field,61500,1924,false,false,1410 S Museum Campus Drive,Chicago,Illinois,USA,60605,41.8623,-87.6167,114,74
+jYQJ1PBqGR,RFK Stadium,45596,1961,false,false,2400 East Capitol Street SE,Washington,District of Columbia,USA,20003,38.89,-76.972,110,72
+jYQJZDDQGR,Q2 Stadium,20500,2021,false,false,10414 McKalla Place,Austin,Texas,USA,78758,30.3882,-97.7198,115,75
+jYQJZPZQGR,Geodis Park,30109,2022,false,false,501 Benton Avenue,Nashville,Tennessee,USA,37203,36.1302,-86.7656,120,75
+ljqEDnO5x0,BC Place,22120,1983,true,true,777 Pacific Boulevard,Vancouver,British Columbia,Canada,V6B 4Y8,49.2767,-123.1119,117,75
+ljqEVDNQx0,Rogers Centre,47568,1989,true,true,1 Blue Jays Way,Toronto,Ontario,Canada,M5V 0L7,43.6414,-79.3892,,
+odMXGRrQYL,Allianz Field,19400,2019,false,false,400 Snelling Ave N,St Paul,Minnesota,USA,55104,44.9528,-93.165,120,75
+odMXgYWQYL,Miami Freedom Park,,,,,,,,,,,,,
+p6qbX06M0G,Providence Park,25218,1926,false,true,1844 SW Morrison St,Portland,Oregon,USA,97205,45.5214,-122.6917,110,75
+p6qbeb850G,Historic Crew Stadium,19968,1999,false,false,1 Black and Gold Boulevard,Columbus,Ohio,USA,43211,40.0094,-82.9911,115,75
+p6qbejp50G,FirstEnergy Stadium,,,,,,,,,,,,,
+vzqoGO7qap,Maryland SoccerPlex,4000,2000,false,false,18031 Central Park Circle,Boyds,Maryland,USA,20841,39.1528,-77.3136,115,75
+vzqoJrj5ap,Inter&Co Stadium,25500,2017,false,false,655 West Church Street,Orlando,Florida,USA,32805,28.5411,-81.3893,120,75
+vzqor1Z5ap,Arrowhead Stadium,,,,,,,,,,,,114,74
+wvq9p1Y5Wn,Dignity Health Sports Park,27000,2003,false,false,18400 Avalon Boulevard,Carson,California,USA,90746,33.864,-118.261,120,75
+wvq9p775Wn,Gillette Stadium,65878,2002,false,true,1 Patriot Place,Foxborough,Massachusetts,USA,02035,42.091,-71.264,116,75
+xW5pwORMg1,Audi Field,20000,2018,false,false,100 Potomac Avenue SW,Washington,District of Columbia,USA,20024,38.8683,-77.0122,115,75

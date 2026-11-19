@@ -1,0 +1,7 @@
+polars
+requests
+psycopg[binary]
+python-dotenv
+timezonefinder
+pandas
+statsmodels

@@ -1,0 +1,21 @@
+# Secrets - never push
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Generated data (rebuilt by the pipeline in seconds)
+data/processed/
+data/raw/weather_hourly.csv
+
+# Office temp files and OS/editor files
+~$*
+.DS_Store
+.vscode/
+Icon?

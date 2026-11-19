@@ -1,0 +1,5 @@
+stadium_id,stadium_name,city,latitude,longitude,source,roof,roof_source,turf,turf_source
+Oa5wKXY514,Snapdragon Stadium,San Diego,32.784444,-117.122778,GeoHack (Wikipedia) 2026-10-27,false,StadiumDB: seating not covered 2026-11-05,false,Wikipedia: Bermuda grass 2026-11-05
+EGMPlN4MaY,Rose Bowl,Pasadena,34.161,-118.168,GeoHack (Wikipedia) 2026-10-27,false,Wikipedia: stadium remains uncovered 2026-11-05,false,meetstadium.com: natural grass 2026-11-05
+vzqor1Z5ap,Arrowhead Stadium,Kansas City,39.048889,-94.483889,GeoHack (Wikipedia) 2026-10-27,false,Wikipedia: open-air stadium 2026-11-05,false,Wikipedia: Bermuda grass 2026-11-05
+p6qbejp50G,FirstEnergy Stadium,Cleveland,41.506111,-81.699444,GeoHack (Wikipedia: Huntington Bank Field) 2026-10-27,false,meetstadium.com: existing lakefront stadium is open-air (roof listed as Open) 2026-11-05,false,Wikipedia: Kentucky bluegrass 2026-11-05

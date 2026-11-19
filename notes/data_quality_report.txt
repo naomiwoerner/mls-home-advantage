@@ -1,0 +1,234 @@
+======================================================================
+A. DATASETS
+======================================================================
+games (all)                    4,088 rows   21 columns
+games (regular season)         3,896 rows   22 columns
+stadiums                          56 rows   15 columns
+teams                             31 rows    4 columns
+manual coordinates                 4 rows    5 columns
+weather (hourly)           1,230,576 rows    8 columns
+Seasons: 2017-2025
+
+======================================================================
+B. COMPLETENESS - regular-season games (raw values, before any filling)
+======================================================================
+shape: (9, 4)
+┌───────────────┬─────────┬───────┬─────────────┐
+│ variable      ┆ missing ┆ total ┆ pct_missing │
+│ ---           ┆ ---     ┆ ---   ┆ ---         │
+│ str           ┆ i64     ┆ i32   ┆ f64         │
+╞═══════════════╪═════════╪═══════╪═════════════╡
+│ game_id       ┆ 0       ┆ 3896  ┆ 0.0         │
+│ season_name   ┆ 0       ┆ 3896  ┆ 0.0         │
+│ date_time_utc ┆ 0       ┆ 3896  ┆ 0.0         │
+│ home_team_id  ┆ 0       ┆ 3896  ┆ 0.0         │
+│ away_team_id  ┆ 0       ┆ 3896  ┆ 0.0         │
+│ home_score    ┆ 0       ┆ 3896  ┆ 0.0         │
+│ away_score    ┆ 0       ┆ 3896  ┆ 0.0         │
+│ stadium_id    ┆ 12      ┆ 3896  ┆ 0.31        │
+│ attendance    ┆ 0       ┆ 3896  ┆ 0.0         │
+└───────────────┴─────────┴───────┴─────────────┘
+
+Missing stadium_id and attendance by season:
+shape: (9, 5)
+┌─────────────┬───────┬─────────────────┬────────────────────┬─────────────────┐
+│ season_name ┆ games ┆ missing_stadium ┆ missing_attendance ┆ zero_attendance │
+│ ---         ┆ ---   ┆ ---             ┆ ---                ┆ ---             │
+│ i64         ┆ u32   ┆ u32             ┆ u32                ┆ u32             │
+╞═════════════╪═══════╪═════════════════╪════════════════════╪═════════════════╡
+│ 2017        ┆ 374   ┆ 12              ┆ 0                  ┆ 0               │
+│ 2018        ┆ 391   ┆ 0               ┆ 0                  ┆ 0               │
+│ 2019        ┆ 408   ┆ 0               ┆ 0                  ┆ 0               │
+│ 2020        ┆ 292   ┆ 0               ┆ 0                  ┆ 228             │
+│ 2021        ┆ 459   ┆ 0               ┆ 0                  ┆ 88              │
+│ 2022        ┆ 476   ┆ 0               ┆ 0                  ┆ 12              │
+│ 2023        ┆ 493   ┆ 0               ┆ 0                  ┆ 4               │
+│ 2024        ┆ 493   ┆ 0               ┆ 0                  ┆ 21              │
+│ 2025        ┆ 510   ┆ 0               ┆ 0                  ┆ 15              │
+└─────────────┴───────┴─────────────────┴────────────────────┴─────────────────┘
+
+Duplicates and identifier checks:
+  Duplicate game_id: 0
+  Same teams + same kickoff more than once: 0
+  Team IDs in games not in teams table: 0
+  Team plays itself: 0
+  Negative scores: 0
+  Duplicate stadium_id in stadiums table: 0
+  Duplicate stadium names (different IDs): 0
+
+======================================================================
+C. LOCATION
+======================================================================
+Games with stadium recorded in raw data: 3884 of 3896 (99.7%)
+Games with stadium filled by rule (home team's usual stadium): 12 of 3896 (0.3%)
+Games whose stadium has ASA coordinates: 3875 of 3896 (99.5%)
+Games with coordinates after manual file: 3896 of 3896 (100.0%)
+
+Games NOT at the home team's usual stadium that season: 149 of 3896 (3.8%)
+shape: (65, 4)
+┌─────────────┬──────────────────────┬───────────────────────────────────────────┬─────┐
+│ season_name ┆ team_name            ┆ stadium_name                              ┆ len │
+│ ---         ┆ ---                  ┆ ---                                       ┆ --- │
+│ i64         ┆ str                  ┆ str                                       ┆ u32 │
+╞═════════════╪══════════════════════╪═══════════════════════════════════════════╪═════╡
+│ 2017        ┆ Atlanta United FC    ┆ Mercedes-Benz Stadium                     ┆ 8   │
+│ 2017        ┆ CF Montréal          ┆ Stade Olympique                           ┆ 1   │
+│ 2017        ┆ New York City FC     ┆ Citi Field                                ┆ 1   │
+│ 2017        ┆ New York City FC     ┆ Pratt & Whitney Stadium at Rentschler Fi… ┆ 1   │
+│ 2017        ┆ Orlando City SC      ┆ Camping World Stadium                     ┆ 1   │
+│ 2018        ┆ CF Montréal          ┆ Stade Olympique                           ┆ 1   │
+│ 2018        ┆ D.C. United          ┆ Navy-Marine Corps Memorial Stadium        ┆ 1   │
+│ 2018        ┆ D.C. United          ┆ Maryland SoccerPlex                       ┆ 1   │
+│ 2018        ┆ San Jose Earthquakes ┆ Stanford Stadium                          ┆ 1   │
+│ 2019        ┆ San Jose Earthquakes ┆ Stanford Stadium                          ┆ 1   │
+│ 2020        ┆ Atlanta United FC    ┆ ESPN Wide World of Sports Complex         ┆ 3   │
+│ 2020        ┆ CF Montréal          ┆ Stade Olympique                           ┆ 1   │
+│ 2020        ┆ CF Montréal          ┆ Stade Saputo                              ┆ 3   │
+│ 2020        ┆ CF Montréal          ┆ ESPN Wide World of Sports Complex         ┆ 3   │
+│ 2020        ┆ Chicago Fire FC      ┆ ESPN Wide World of Sports Complex         ┆ 3   │
+│ 2020        ┆ Colorado Rapids      ┆ ESPN Wide World of Sports Complex         ┆ 1   │
+│ 2020        ┆ Columbus Crew        ┆ ESPN Wide World of Sports Complex         ┆ 1   │
+│ 2020        ┆ D.C. United          ┆ ESPN Wide World of Sports Complex         ┆ 1   │
+│ 2020        ┆ FC Cincinnati        ┆ ESPN Wide World of Sports Complex         ┆ 2   │
+│ 2020        ┆ Inter Miami CF       ┆ ESPN Wide World of Sports Complex         ┆ 1   │
+│ …           ┆ …                    ┆ …                                         ┆ …   │
+│ 2022        ┆ New York City FC     ┆ Citi Field                                ┆ 4   │
+│ 2022        ┆ San Jose Earthquakes ┆ Stanford Stadium                          ┆ 1   │
+│ 2023        ┆ CF Montréal          ┆ Stade Olympique                           ┆ 1   │
+│ 2023        ┆ LA Galaxy            ┆ Rose Bowl                                 ┆ 1   │
+│ 2023        ┆ New York City FC     ┆ Red Bull Arena                            ┆ 1   │
+│ 2023        ┆ New York City FC     ┆ Citi Field                                ┆ 7   │
+│ 2023        ┆ San Jose Earthquakes ┆ Stanford Stadium                          ┆ 1   │
+│ 2023        ┆ San Jose Earthquakes ┆ Levi's Stadium                            ┆ 1   │
+│ 2024        ┆ Chicago Fire FC      ┆ SeatGeek Stadium                          ┆ 2   │
+│ 2024        ┆ LA Galaxy            ┆ Rose Bowl                                 ┆ 1   │
+│ 2024        ┆ New York City FC     ┆ Red Bull Arena                            ┆ 2   │
+│ 2024        ┆ New York City FC     ┆ Citi Field                                ┆ 6   │
+│ 2024        ┆ San Jose Earthquakes ┆ Stanford Stadium                          ┆ 1   │
+│ 2024        ┆ San Jose Earthquakes ┆ Levi's Stadium                            ┆ 1   │
+│ 2024        ┆ Sporting Kansas City ┆ Arrowhead Stadium                         ┆ 1   │
+│ 2025        ┆ Chicago Fire FC      ┆ SeatGeek Stadium                          ┆ 3   │
+│ 2025        ┆ Columbus Crew        ┆ FirstEnergy Stadium                       ┆ 1   │
+│ 2025        ┆ New York City FC     ┆ Citi Field                                ┆ 5   │
+│ 2025        ┆ San Jose Earthquakes ┆ Stanford Stadium                          ┆ 1   │
+│ 2025        ┆ San Jose Earthquakes ┆ Levi's Stadium                            ┆ 1   │
+└─────────────┴──────────────────────┴───────────────────────────────────────────┴─────┘
+
+Team-seasons with more than one home venue: 50
+
+2020 Orlando neutral-site games (stadium EGMP1135aY): 36 of 3896 (0.9%)
+
+======================================================================
+D. ROOF / INDOOR
+======================================================================
+shape: (3, 2)
+┌───────┬──────┐
+│ roof  ┆ len  │
+│ ---   ┆ ---  │
+│ bool  ┆ u32  │
+╞═══════╪══════╡
+│ null  ┆ 21   │
+│ false ┆ 3601 │
+│ true  ┆ 274  │
+└───────┴──────┘
+Roofed stadiums used:
+shape: (3, 2)
+┌───────────────────────┬─────┐
+│ stadium_name          ┆ len │
+│ ---                   ┆ --- │
+│ str                   ┆ u32 │
+╞═══════════════════════╪═════╡
+│ Mercedes-Benz Stadium ┆ 137 │
+│ BC Place              ┆ 132 │
+│ Stade Olympique       ┆ 5   │
+└───────────────────────┴─────┘
+
+======================================================================
+E. TIME
+======================================================================
+Kickoff missing or unparseable: 0 of 3896 (0.0%)
+Kickoff UTC hour distribution (MLS local evening = roughly 23-03 UTC):
+shape: (14, 2)
+┌──────────┬──────┐
+│ utc_hour ┆ len  │
+│ ---      ┆ ---  │
+│ i8       ┆ u32  │
+╞══════════╪══════╡
+│ 0        ┆ 878  │
+│ 1        ┆ 398  │
+│ 2        ┆ 602  │
+│ 3        ┆ 67   │
+│ 4        ┆ 4    │
+│ 13       ┆ 8    │
+│ 16       ┆ 5    │
+│ 17       ┆ 76   │
+│ 18       ┆ 82   │
+│ 19       ┆ 162  │
+│ 20       ┆ 183  │
+│ 21       ┆ 125  │
+│ 22       ┆ 119  │
+│ 23       ┆ 1187 │
+└──────────┴──────┘
+Suspicious kickoffs between 06:00 and 14:59 UTC (= night/early morning in US): 8
+shape: (8, 3)
+┌────────────┬─────────────────────────┬─────────────┐
+│ game_id    ┆ date_time_utc           ┆ season_name │
+│ ---        ┆ ---                     ┆ ---         │
+│ str        ┆ str                     ┆ i64         │
+╞════════════╪═════════════════════════╪═════════════╡
+│ ljqEEyeYqx ┆ 2020-07-23 13:00:00 UTC ┆ 2020        │
+│ 9YqdPPjRqv ┆ 2020-07-22 13:00:00 UTC ┆ 2020        │
+│ a35rggjeqL ┆ 2020-07-21 13:00:00 UTC ┆ 2020        │
+│ a35rgLBBqL ┆ 2020-07-20 13:00:00 UTC ┆ 2020        │
+│ Xj5YWWzlQb ┆ 2020-07-16 13:00:00 UTC ┆ 2020        │
+│ XVqKE8pNM0 ┆ 2020-07-14 13:00:00 UTC ┆ 2020        │
+│ jYQJEEyGqG ┆ 2020-07-13 13:00:00 UTC ┆ 2020        │
+│ ljqEEEkkqx ┆ 2020-07-09 13:00:00 UTC ┆ 2020        │
+└────────────┴─────────────────────────┴─────────────┘
+Kickoff minute values: [0, 2, 3, 5, 7, 9, 10, 11, 12, 15, 18, 20, 22, 24, 25, 27, 29, 30, 32, 35, 36, 38, 40, 41, 43, 44, 45, 47, 48, 49, 51, 52, 55, 58, 59]
+
+======================================================================
+F. WEATHER MATCH (hour in which kickoff falls, by stadium)
+======================================================================
+Weather rows with any missing value: 0 of 1230576 (0.0%)
+Duplicate stadium + hour in weather: 0
+Join row count equals game count (no duplication): True
+Games matched to weather at kickoff hour: 3896 of 3896 (100.0%)
+
+Value ranges at kickoff:
+shape: (1, 6)
+┌──────────┬──────────┬─────────┬─────────┬──────────┬──────────┐
+│ temp_min ┆ temp_max ┆ hum_min ┆ hum_max ┆ wind_max ┆ rain_max │
+│ ---      ┆ ---      ┆ ---     ┆ ---     ┆ ---      ┆ ---      │
+│ f64      ┆ f64      ┆ i64     ┆ i64     ┆ f64      ┆ f64      │
+╞══════════╪══════════╪═════════╪═════════╪══════════╪══════════╡
+│ -16.9    ┆ 39.3     ┆ 5       ┆ 100     ┆ 46.2     ┆ 21.6     │
+└──────────┴──────────┴─────────┴─────────┴──────────┴──────────┘
+Stadiums with more than one elevation value: 0
+
+======================================================================
+G. USABLE SAMPLE
+======================================================================
+Regular-season games: 3896
+Usable for travel/altitude analysis (excl. Orlando): 3860 of 3896 (99.1%)
+  of which stadium filled by rule: 12
+Usable for weather analysis (excl. Orlando, roofed, unmatched): 3586 of 3896 (92.0%)
+  of which roof status unknown in ASA (kept, check by hand): 21
+
+Weather sample by season (check for gaps):
+shape: (9, 2)
+┌─────────────┬─────┐
+│ season_name ┆ len │
+│ ---         ┆ --- │
+│ i64         ┆ u32 │
+╞═════════════╪═════╡
+│ 2017        ┆ 348 │
+│ 2018        ┆ 356 │
+│ 2019        ┆ 374 │
+│ 2020        ┆ 241 │
+│ 2021        ┆ 433 │
+│ 2022        ┆ 441 │
+│ 2023        ┆ 458 │
+│ 2024        ┆ 459 │
+│ 2025        ┆ 476 │
+└─────────────┴─────┘

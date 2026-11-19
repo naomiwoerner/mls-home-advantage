@@ -1,0 +1,67 @@
+Stadium time zones (47 stadiums used in the study)
+  America/New_York       21
+  America/Chicago        11
+  America/Los_Angeles    9
+  America/Toronto        3
+  America/Denver         2
+  America/Vancouver      1
+  NULL                   0
+
+Spot check
+  ok   Lumen Field                  America/Los_Angeles
+  ok   Dick's Sporting Goods Park   America/Denver
+  ok   America First Field          America/Denver
+  ok   BMO Field                    America/Toronto
+  ok   Chase Stadium                America/New_York
+  ok   BC Place                     America/Vancouver
+
+Home bases: 185 team-seasons, 3145 home games in total
+  away team-seasons without a base: 0
+  team-seasons with a tie for most-used stadium: 0
+
+Base changes between consecutive seasons in the data
+  D.C. United                  2017->2018: RFK Stadium -> Audi Field
+  Atlanta United FC            2017->2018: Bobby Dodd Stadium -> Mercedes-Benz Stadium
+  FC Cincinnati                2019->2022: Nippert Stadium -> TQL Stadium
+  Chicago Fire FC              2019->2022: SeatGeek Stadium -> Soldier Field
+  Minnesota United FC          2018->2019: TCF Bank Stadium -> Allianz Field
+  Columbus Crew                2019->2022: Historic Crew Stadium -> Lower.com Field
+
+Games not at the home team's base: 66 of 3145
+  team                         season games     km  stadium (base)
+  San Jose Earthquakes           2018     1     23  Stanford Stadium (PayPal Park)
+  San Jose Earthquakes           2019     1     23  Stanford Stadium (PayPal Park)
+  San Jose Earthquakes           2022     1     23  Stanford Stadium (PayPal Park)
+  San Jose Earthquakes           2023     1     23  Stanford Stadium (PayPal Park)
+  San Jose Earthquakes           2023     1      7  Levi's Stadium (PayPal Park)
+  San Jose Earthquakes           2024     1     23  Stanford Stadium (PayPal Park)
+  San Jose Earthquakes           2024     1      7  Levi's Stadium (PayPal Park)
+  San Jose Earthquakes           2025     1     23  Stanford Stadium (PayPal Park)
+  San Jose Earthquakes           2025     1      7  Levi's Stadium (PayPal Park)
+  CF Montréal                    2017     1      1  Stade Olympique (Stade Saputo)
+  CF Montréal                    2018     1      1  Stade Olympique (Stade Saputo)
+  CF Montréal                    2022     1      1  Stade Olympique (Stade Saputo)
+  CF Montréal                    2023     1      1  Stade Olympique (Stade Saputo)
+  D.C. United                    2018     1     46  Navy-Marine Corps Memorial Stadium (Audi Field)
+  D.C. United                    2018     1     41  Maryland SoccerPlex (Audi Field)
+  Atlanta United FC              2017     8      2  Mercedes-Benz Stadium (Bobby Dodd Stadium)
+  New York City FC               2017     1    150  Pratt & Whitney Stadium at Rentschler Field (Yankee Stadium)
+  New York City FC               2017     1     11  Citi Field (Yankee Stadium)
+  New York City FC               2022     4     11  Citi Field (Yankee Stadium)
+  New York City FC               2022     3     21  Red Bull Arena (Yankee Stadium)
+  New York City FC               2023     7     11  Citi Field (Yankee Stadium)
+  New York City FC               2023     1     21  Red Bull Arena (Yankee Stadium)
+  New York City FC               2024     6     11  Citi Field (Yankee Stadium)
+  New York City FC               2024     2     21  Red Bull Arena (Yankee Stadium)
+  New York City FC               2025     5     11  Citi Field (Yankee Stadium)
+  Chicago Fire FC                2022     3     19  SeatGeek Stadium (Soldier Field)
+  Chicago Fire FC                2024     2     19  SeatGeek Stadium (Soldier Field)
+  Chicago Fire FC                2025     3     19  SeatGeek Stadium (Soldier Field)
+  Sporting Kansas City           2024     1     30  Arrowhead Stadium (Children's Mercy Park)
+  Orlando City SC                2017     1      1  Camping World Stadium (Inter&Co Stadium)
+  LA Galaxy                      2023     1     34  Rose Bowl (Dignity Health Sports Park)
+  LA Galaxy                      2024     1     34  Rose Bowl (Dignity Health Sports Park)
+  Columbus Crew                  2025     1    204  FirstEnergy Stadium (Lower.com Field)
+  within 50 km of the base: 64; farther: 2
+
+Games whose local kickoff date differs from the UTC date: 1549 of 3145
