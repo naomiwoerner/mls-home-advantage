@@ -238,3 +238,138 @@ FROM game_analysis
 WHERE outdoor
 GROUP BY 1
 ORDER BY 1;
+
+
+-- ===========================================================================
+-- Step 6: advanced SQL (CTEs and window functions).
+-- Each query starts with a "-- name:" line, so 06_run_queries.py runs it and
+-- scripts/inspect_step6.py can check it against Python.
+-- League reference (all 3,145 games): home PPG 1.72, away PPG 1.03,
+-- home-road gap 0.68, home win 49.0%.
+-- ===========================================================================
+
+
+-- name: s6_season_trend
+-- Home advantage per season, with the change from the previous season in the
+-- data (LAG) and a 3-season moving average (window frame of 3 rows).
+-- The moving average is weighted by games: it sums points and games over the
+-- frame and divides, instead of averaging three averages.
+-- 2020 and 2021 are not in the data, so the row for 2022 compares with 2019.
+WITH per_season AS (
+    SELECT season,
+           COUNT(*)                                            AS games,
+           SUM(home_points)                                    AS home_pts,
+           SUM(CASE home_points WHEN 0 THEN 3 WHEN 1 THEN 1 ELSE 0 END) AS away_pts,
+           AVG((result = 'home win')::int)                     AS home_win_share,
+           AVG(goal_diff)                                      AS goal_diff
+    FROM game_analysis
+    GROUP BY season
+)
+SELECT season,
+       games,
+       ROUND(100.0 * home_win_share, 1)                                   AS home_win_pct,
+       ROUND(home_pts::numeric / games, 2)                                AS home_ppg,
+       ROUND((home_pts - away_pts)::numeric / games, 2)                   AS home_road_gap,
+       ROUND(goal_diff, 2)                                                AS goal_diff,
+       ROUND(home_pts::numeric / games
+             - LAG(home_pts::numeric / games) OVER w, 2)                  AS home_ppg_change,
+       ROUND(SUM(home_pts) OVER (w ROWS BETWEEN 2 PRECEDING AND CURRENT ROW)::numeric
+           / SUM(games)    OVER (w ROWS BETWEEN 2 PRECEDING AND CURRENT ROW), 2)
+                                                                          AS home_ppg_3season_avg
+FROM per_season
+WINDOW w AS (ORDER BY season)
+ORDER BY season;
+
+
+-- name: s6_team_gap_by_season
+-- Is a team's home-road gap stable from season to season? Step 4 (q2_altitude_teams)
+-- ranked teams over all seasons together; here each team is ranked within each
+-- season (RANK ... PARTITION BY season), then the ranks are summarised per team.
+-- A team that is near the top in most seasons has a consistent home edge; one
+-- that is there in a single season was probably a one-off.
+-- Single team-seasons have only about 17 home and 17 away games, so one
+-- season's rank is noisy. Teams with fewer than 3 seasons are listed last.
+WITH team_games AS (
+    SELECT season, home_team_id AS team_id, home_points AS points, 'home' AS venue
+    FROM game_analysis
+    UNION ALL
+    SELECT season, away_team_id, CASE home_points WHEN 0 THEN 3 WHEN 1 THEN 1 ELSE 0 END, 'away'
+    FROM game_analysis
+),
+team_season AS (
+    SELECT team_id,
+           season,
+           -- rounded so that teams with the same gap really tie in RANK
+           -- (unrounded averages can differ in the 20th decimal)
+           ROUND(AVG(points) FILTER (WHERE venue = 'home')
+               - AVG(points) FILTER (WHERE venue = 'away'), 6)             AS gap
+    FROM team_games
+    GROUP BY team_id, season
+),
+ranked AS (
+    SELECT *,
+           RANK() OVER (PARTITION BY season ORDER BY gap DESC)             AS season_rank
+    FROM team_season
+)
+SELECT t.team_name,
+       COUNT(*)                                                            AS seasons,
+       ROUND(AVG(r.gap), 2)                                                AS avg_season_gap,
+       ROUND(AVG(r.season_rank), 1)                                        AS avg_rank,
+       COUNT(*) FILTER (WHERE r.season_rank <= 5)                          AS top5_seasons,
+       COUNT(*) FILTER (WHERE r.gap > 0)                                   AS seasons_gap_positive,
+       MIN(r.season_rank)                                                  AS best_rank,
+       MAX(r.season_rank)                                                  AS worst_rank
+FROM ranked r
+JOIN team t ON t.team_id = r.team_id
+GROUP BY t.team_name
+ORDER BY (COUNT(*) < 3), AVG(r.season_rank), t.team_name;
+
+
+-- name: s6_rest_days
+-- Rest before each game: time since the team's previous regular-season game
+-- in the same season (LAG over each team's own schedule). Step 4 listed rest
+-- as not controlled; this query adds it as a descriptive check.
+-- Rest is measured in hours / 24 from kickoff to kickoff. Each team's first
+-- game of a season has no previous game and is left out (games with no rest
+-- value for either team). Only MLS regular-season games are in the data, so a
+-- team that also played a cup, CONCACAF or Leagues Cup game in between had
+-- less rest than shown here.
+-- Groups: rest advantage = home rest minus away rest, in days.
+WITH team_games AS (
+    SELECT game_id, season, kickoff_utc, home_team_id AS team_id, 'home' AS venue FROM game
+    UNION ALL
+    SELECT game_id, season, kickoff_utc, away_team_id, 'away' FROM game
+),
+rest AS (
+    SELECT game_id,
+           venue,
+           EXTRACT(EPOCH FROM kickoff_utc
+                   - LAG(kickoff_utc) OVER (PARTITION BY team_id, season
+                                            ORDER BY kickoff_utc)) / 86400.0 AS rest_days
+    FROM team_games
+),
+per_game AS (
+    SELECT ga.game_id,
+           ga.home_points,
+           ga.goal_diff,
+           ga.result,
+           MAX(r.rest_days) FILTER (WHERE r.venue = 'home')               AS home_rest,
+           MAX(r.rest_days) FILTER (WHERE r.venue = 'away')               AS away_rest
+    FROM game_analysis ga
+    JOIN rest r ON r.game_id = ga.game_id
+    GROUP BY ga.game_id, ga.home_points, ga.goal_diff, ga.result
+)
+SELECT CASE WHEN home_rest - away_rest >= 2  THEN '1: home rested 2+ days longer'
+            WHEN home_rest - away_rest > -2  THEN '2: within 2 days'
+            ELSE                                  '3: away rested 2+ days longer' END AS rest_advantage,
+       COUNT(*)                                                           AS games,
+       ROUND(AVG(home_rest)::numeric, 1)                                  AS avg_home_rest,
+       ROUND(AVG(away_rest)::numeric, 1)                                  AS avg_away_rest,
+       ROUND(100.0 * AVG((result = 'home win')::int), 1)                  AS home_win_pct,
+       ROUND(AVG(home_points), 2)                                         AS home_ppg,
+       ROUND((1.96 * STDDEV_SAMP(home_points) / SQRT(COUNT(*)))::numeric, 2) AS ppg_ci95,
+       ROUND(AVG(goal_diff), 2)                                           AS goal_diff
+FROM per_game
+WHERE home_rest IS NOT NULL AND away_rest IS NOT NULL
+GROUP BY 1
+ORDER BY 1;

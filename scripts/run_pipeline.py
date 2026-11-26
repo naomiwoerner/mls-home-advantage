@@ -11,14 +11,17 @@ Steps (each is a separate script; the pipeline stops at the first failure):
     3. 04_transform.py    raw files -> data/processed/ (with checks)
     4. 05_load.py         create tables, upsert rows, run sql/views.sql
                           (--reset: drop the 4 tables first and rebuild from scratch)
-    5. 06_run_queries.py  row counts and analysis query results
-    6. verify             compare database counts with EXPECTED below
-    7. checks             inspect_conditions.py and inspect_findings.py (with --checks)
+    5. sql/indexes.sql    Step 6 indexes (IF NOT EXISTS, so safe on every run;
+                          needed after --reset, which drops them with the tables)
+    6. 06_run_queries.py  row counts and analysis query results
+    7. verify             compare database counts with EXPECTED below
+    8. checks             inspect_conditions.py, inspect_findings.py and
+                          inspect_step6.py (with --checks)
 
 Rerun test (--rerun-test): runs 05_load.py a second time after step 4 and
 verifies again, to show that loading twice does not duplicate or change rows.
 
-Run from the Final Project folder:
+Run from the project folder:
     python3 scripts/run_pipeline.py                      # transform, load, queries, verify
     python3 scripts/run_pipeline.py --reset --checks     # fresh rebuild test (Step 5)
     python3 scripts/run_pipeline.py --reset --rerun-test --checks
@@ -34,6 +37,7 @@ import time
 
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEATHER_COMBINED = "data/raw/weather_hourly.csv"
+INDEXES_SQL = "sql/indexes.sql"
 
 # Expected values after a full rebuild from the raw files (Nov 19 load).
 # If a change to the data rules is intended, update these numbers and note why
@@ -54,6 +58,8 @@ EXPECTED = {
     "outdoor games":               ("SELECT COUNT(*) FROM game_analysis WHERE outdoor", 2912),
     "home wins":                   ("SELECT COUNT(*) FROM game_analysis WHERE result = 'home win'", 1542),
     "sum of home points":          ("SELECT SUM(home_points) FROM game_analysis", 5403),
+    "Step 6 indexes on game":      ("SELECT COUNT(*) FROM pg_indexes WHERE tablename = 'game' "
+                                    "AND indexname IN ('game_season_idx', 'game_home_team_season_idx')", 2),
 }
 
 
@@ -78,14 +84,28 @@ def database_url():
     sys.exit("DATABASE_URL not found in the environment or .env (copy .env.example to .env)")
 
 
-def verify(label):
-    """Compare database counts with EXPECTED. Returns True when all match."""
+def connect():
     try:
         import psycopg2 as driver
     except ImportError:
         import psycopg as driver
+    return driver.connect(database_url())
+
+
+def apply_indexes():
+    """Run sql/indexes.sql (CREATE INDEX IF NOT EXISTS ...; ANALYZE game)."""
+    print(f"\n{'=' * 70}\n>>> {INDEXES_SQL}\n{'=' * 70}", flush=True)
+    con = connect()
+    con.cursor().execute(open(INDEXES_SQL).read())
+    con.commit()
+    con.close()
+    print(f"<<< {INDEXES_SQL} applied", flush=True)
+
+
+def verify(label):
+    """Compare database counts with EXPECTED. Returns True when all match."""
     print(f"\n{'=' * 70}\n>>> verify ({label})\n{'=' * 70}")
-    con = driver.connect(database_url())
+    con = connect()
     cur = con.cursor()
     all_ok = True
     for name, (sql, expected) in EXPECTED.items():
@@ -109,7 +129,7 @@ def main():
     parser.add_argument("--rerun-test", action="store_true",
                         help="load a second time and verify that nothing changed")
     parser.add_argument("--checks", action="store_true",
-                        help="also run inspect_conditions.py and inspect_findings.py")
+                        help="also run inspect_conditions.py, inspect_findings.py and inspect_step6.py")
     parser.add_argument("--skip-queries", action="store_true",
                         help="skip 06_run_queries.py")
     args = parser.parse_args()
@@ -124,10 +144,12 @@ def main():
 
     run_script("04_transform.py")
     run_script("05_load.py", *(["--reset"] if args.reset else []))
+    apply_indexes()
     ok = verify("after load")
 
     if args.rerun_test:
         run_script("05_load.py")
+        apply_indexes()
         ok &= verify("after second load, no --reset")
 
     if not args.skip_queries:
@@ -136,6 +158,7 @@ def main():
     if args.checks:
         run_script("inspect_conditions.py")
         run_script("inspect_findings.py")
+        run_script("inspect_step6.py")
 
     print(f"\nPipeline finished in {time.time() - start:.0f} s. "
           f"{'All counts as expected.' if ok else 'Some counts differ - see verify output.'}")

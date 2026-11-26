@@ -4,7 +4,7 @@ Step 4 findings cross-check (inspect_findings.py)
 games 3145, outdoor 2912, games missing weather or conditions: 0
 
 == Named queries found in sql/queries.sql ==
-q1_distance, q1_time_zones, q1_direction, q2_altitude, q2_altitude_teams, q2_temperature, q2_rain, q2_wind
+q1_distance, q1_time_zones, q1_direction, q2_altitude, q2_altitude_teams, q2_temperature, q2_rain, q2_wind, s6_season_trend, s6_team_gap_by_season, s6_rest_days
 
 == q1_distance: OK ==
 shape: (4, 8)

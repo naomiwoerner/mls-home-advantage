@@ -1,0 +1,204 @@
+Step 6: EXPLAIN ANALYZE before and after (explain_step6.py)
+
+Median of 7 runs after one warm-up run. Times are measured inside
+the database (EXPLAIN ANALYZE), so network time to Supabase is not included.
+Blocks = 8 kB pages read (from memory or disk) by the whole plan.
+Step 6 indexes: game_season_idx, game_home_team_season_idx
+
+A = without Step 6 indexes, B = with Step 6 indexes,
+C = game_analysis stored as a materialized view (test only, rolled back)
+
+query            case    exec ms  plan ms  blocks   scans (count = loops)
+----------------------------------------------------------------------------------------------------
+app_team_season  A         12.75     1.90    2917   Index Only Scan using game_weather_pkey x34, Index Scan using game_pkey x34, Index Scan using stadium_pkey x68, Seq Scan on game x31
+app_team_season  B          3.14     2.04     600   Bitmap Heap Scan on game x29, Bitmap Index Scan using game_home_team_season_idx x29, Index Only Scan using game_weather_pkey x34, Index Scan using game_pkey x34, Index Scan using game_season_idx x2, Index Scan using stadium_pkey x68
+app_team_season  C          0.26     0.10      49   Bitmap Heap Scan on game_analysis_mat x1, Bitmap Index Scan using game_analysis_mat_season_idx x1
+
+q1_distance      A        150.40     2.36   28655   Index Only Scan using game_weather_pkey x3145, Index Scan using game_pkey x3145, Index Scan using stadium_pkey x6290, Seq Scan on game x3
+q1_distance      B        146.92     2.70   70975   Bitmap Heap Scan on game x4955, Bitmap Index Scan using game_home_team_season_idx x4955, Index Only Scan using game_home_team_season_idx x2, Index Only Scan using game_weather_pkey x3145, Index Scan using game_pkey x3145, Index Scan using stadium_pkey x3145, Seq Scan on stadium x3145
+q1_distance      C          3.03     0.13     128   Seq Scan on game_analysis_mat x1
+
+s6_rest_days     A        314.12     4.71   44647   Index Only Scan using game_weather_pkey x6290, Index Only Scan using stadium_pkey x6290, Index Scan using game_pkey x6290, Seq Scan on game x5, Seq Scan on stadium x1
+s6_rest_days     B        297.26     5.18   46093   Bitmap Heap Scan on game x185, Bitmap Index Scan using game_home_team_season_idx x185, Index Only Scan using game_home_team_season_idx x2, Index Only Scan using game_weather_pkey x6290, Index Only Scan using stadium_pkey x6290, Index Scan using game_pkey x6290, Seq Scan on game x2, Seq Scan on stadium x1
+s6_rest_days     C         33.04     0.42     296   Seq Scan on game x2, Seq Scan on game_analysis_mat x1
+
+Materialized view: CREATE 223 ms, REFRESH median 183 ms (client-side timing, includes network).
+
+====================================================================================================
+Full plan, app_team_season, A (without Step 6 indexes):
+====================================================================================================
+SELECT game_id, kickoff_local, home_team_id, away_team_id, travel_km,
+       time_zones_crossed, home_points
+FROM game_analysis
+WHERE season = 2024 AND (home_team_id = 'jYQJ19EqGR' OR away_team_id = 'jYQJ19EqGR')
+ORDER BY kickoff_utc
+
+Sort  (cost=446.52..446.53 rows=1 width=89) (actual time=12.513..12.523 rows=34 loops=1)
+  Sort Key: g_1.kickoff_utc
+  Sort Method: quicksort  Memory: 27kB
+  Buffers: shared hit=2917
+  ->  Nested Loop  (cost=285.71..446.51 rows=1 width=89) (actual time=1.482..12.490 rows=34 loops=1)
+        Join Filter: (g.game_id = g_1.game_id)
+        Buffers: shared hit=2917
+        ->  Nested Loop  (cost=285.43..446.08 rows=1 width=118) (actual time=1.444..12.091 rows=34 loops=1)
+              Buffers: shared hit=2815
+              ->  Nested Loop  (cost=285.15..445.13 rows=1 width=107) (actual time=1.433..11.931 rows=34 loops=1)
+                    Buffers: shared hit=2740
+                    ->  Nested Loop  (cost=285.01..442.68 rows=1 width=85) (actual time=1.424..11.829 rows=34 loops=1)
+                          Join Filter: (g_1.away_team_id = ranked_1.team_id)
+                          Rows Removed by Join Filter: 952
+                          Buffers: shared hit=2672
+                          ->  Nested Loop  (cost=142.58..291.22 rows=1 width=78) (actual time=0.901..10.253 rows=34 loops=1)
+                                Buffers: shared hit=2588
+                                ->  Nested Loop  (cost=142.44..290.94 rows=1 width=56) (actual time=0.887..10.104 rows=34 loops=1)
+                                      Join Filter: (g_1.home_team_id = ranked.team_id)
+                                      Rows Removed by Join Filter: 952
+                                      Buffers: shared hit=2520
+                                      ->  Subquery Scan on ranked  (cost=142.44..151.43 rows=1 width=55) (actual time=0.607..0.665 rows=29 loops=1)
+                                            Filter: (ranked.rn = 1)
+                                            Buffers: shared hit=84
+                                            ->  WindowAgg  (cost=142.44..148.22 rows=257 width=74) (actual time=0.605..0.656 rows=29 loops=1)
+                                                  Run Condition: (row_number() OVER (?) <= 1)
+                                                  Buffers: shared hit=84
+                                                  ->  Sort  (cost=142.44..143.08 rows=257 width=34) (actual time=0.598..0.608 rows=36 loops=1)
+                                                        Sort Key: counts.team_id, counts.games_at_stadium DESC, counts.stadium_id
+                                                        Sort Method: quicksort  Memory: 26kB
+                                                        Buffers: shared hit=84
+                                                        ->  Subquery Scan on counts  (cost=127.01..132.15 rows=257 width=34) (actual time=0.537..0.552 rows=36 loops=1)
+                                                              Buffers: shared hit=84
+                                                              ->  HashAggregate  (cost=127.01..129.58 rows=257 width=66) (actual time=0.536..0.547 rows=36 loops=1)
+                                                                    Group Key: game.home_team_id, game.stadium_id
+                                                                    Batches: 1  Memory Usage: 37kB
+                                                                    Buffers: shared hit=84
+                                                                    ->  Seq Scan on game  (cost=0.00..123.31 rows=493 width=26) (actual time=0.218..0.341 rows=493 loops=1)
+                                                                          Filter: (season = 2024)
+                                                                          Rows Removed by Filter: 2652
+                                                                          Buffers: shared hit=84
+                                      ->  Seq Scan on game g_1  (cost=0.00..139.04 rows=37 width=56) (actual time=0.188..0.317 rows=34 loops=29)
+                                            Filter: ((season = 2024) AND ((home_team_id = 'jYQJ19EqGR'::text) OR (away_team_id = 'jYQJ19EqGR'::text)))
+                                            Rows Removed by Filter: 3111
+                                            Buffers: shared hit=2436
+                                ->  Index Scan using stadium_pkey on stadium s  (cost=0.14..0.28 rows=1 width=44) (actual time=0.003..0.003 rows=1 loops=34)
+                                      Index Cond: (stadium_id = g_1.stadium_id)
+                                      Buffers: shared hit=68
+                          ->  Subquery Scan on ranked_1  (cost=142.44..151.43 rows=1 width=34) (actual time=0.016..0.042 rows=29 loops=34)
+                                Filter: (ranked_1.rn = 1)
+                                Buffers: shared hit=84
+                                ->  WindowAgg  (cost=142.44..148.22 rows=257 width=74) (actual time=0.016..0.038 rows=29 loops=34)
+                                      Run Condition: (row_number() OVER (?) <= 1)
+                                      Buffers: shared hit=84
+                                      ->  Sort  (cost=142.44..143.08 rows=257 width=34) (actual time=0.015..0.017 rows=36 loops=34)
+                                            Sort Key: counts_1.team_id, counts_1.games_at_stadium DESC, counts_1.stadium_id
+                                            Sort Method: quicksort  Memory: 26kB
+                                            Buffers: shared hit=84
+                                            ->  Subquery Scan on counts_1  (cost=127.01..132.15 rows=257 width=34) (actual time=0.456..0.470 rows=36 loops=1)
+                                                  Buffers: shared hit=84
+                                                  ->  HashAggregate  (cost=127.01..129.58 rows=257 width=66) (actual time=0.455..0.464 rows=36 loops=1)
+                                                        Group Key: game_1.home_team_id, game_1.stadium_id
+                                                        Batches: 1  Memory Usage: 37kB
+                                                        Buffers: shared hit=84
+                                                        ->  Seq Scan on game game_1  (cost=0.00..123.31 rows=493 width=26) (actual time=0.156..0.264 rows=493 loops=1)
+                                                              Filter: (season = 2024)
+                                                              Rows Removed by Filter: 2652
+                                                              Buffers: shared hit=84
+                    ->  Index Scan using stadium_pkey on stadium a  (cost=0.14..2.36 rows=1 width=44) (actual time=0.002..0.002 rows=1 loops=34)
+                          Index Cond: (stadium_id = ranked_1.stadium_id)
+                          Buffers: shared hit=68
+              ->  Index Only Scan using game_weather_pkey on game_weather w  (cost=0.28..0.95 rows=1 width=11) (actual time=0.004..0.004 rows=1 loops=34)
+                    Index Cond: (game_id = g_1.game_id)
+                    Heap Fetches: 6
+                    Buffers: shared hit=75
+        ->  Index Scan using game_pkey on game g  (cost=0.28..0.34 rows=1 width=19) (actual time=0.004..0.004 rows=1 loops=34)
+              Index Cond: (game_id = w.game_id)
+              Buffers: shared hit=102
+Planning:
+  Buffers: shared hit=46
+Planning Time: 1.884 ms
+Execution Time: 12.685 ms
+
+====================================================================================================
+Full plan, app_team_season, B (with Step 6 indexes):
+====================================================================================================
+Sort  (cost=126.35..126.35 rows=1 width=89) (actual time=2.973..2.980 rows=34 loops=1)
+  Sort Key: g_1.kickoff_utc
+  Sort Method: quicksort  Memory: 27kB
+  Buffers: shared hit=600
+  ->  Nested Loop  (cost=88.84..126.34 rows=1 width=89) (actual time=0.844..2.954 rows=34 loops=1)
+        Join Filter: (g.game_id = g_1.game_id)
+        Buffers: shared hit=600
+        ->  Nested Loop  (cost=88.56..125.91 rows=1 width=118) (actual time=0.809..2.625 rows=34 loops=1)
+              Buffers: shared hit=498
+              ->  Nested Loop  (cost=88.28..124.96 rows=1 width=107) (actual time=0.781..2.469 rows=34 loops=1)
+                    Buffers: shared hit=423
+                    ->  Nested Loop  (cost=88.14..122.51 rows=1 width=85) (actual time=0.776..2.372 rows=34 loops=1)
+                          Join Filter: (g_1.away_team_id = ranked_1.team_id)
+                          Rows Removed by Join Filter: 952
+                          Buffers: shared hit=355
+                          ->  Nested Loop  (cost=44.91..70.26 rows=1 width=78) (actual time=0.411..0.955 rows=34 loops=1)
+                                Buffers: shared hit=344
+                                ->  Nested Loop  (cost=44.77..69.97 rows=1 width=56) (actual time=0.404..0.863 rows=34 loops=1)
+                                      Buffers: shared hit=276
+                                      ->  Subquery Scan on ranked  (cost=43.23..52.23 rows=1 width=55) (actual time=0.374..0.414 rows=29 loops=1)
+                                            Filter: (ranked.rn = 1)
+                                            Buffers: shared hit=11
+                                            ->  WindowAgg  (cost=43.23..49.01 rows=257 width=74) (actual time=0.373..0.406 rows=29 loops=1)
+                                                  Run Condition: (row_number() OVER (?) <= 1)
+                                                  Buffers: shared hit=11
+                                                  ->  Sort  (cost=43.23..43.87 rows=257 width=34) (actual time=0.367..0.372 rows=36 loops=1)
+                                                        Sort Key: counts.team_id, counts.games_at_stadium DESC, counts.stadium_id
+                                                        Sort Method: quicksort  Memory: 26kB
+                                                        Buffers: shared hit=11
+                                                        ->  Subquery Scan on counts  (cost=27.80..32.94 rows=257 width=34) (actual time=0.308..0.323 rows=36 loops=1)
+                                                              Buffers: shared hit=11
+                                                              ->  HashAggregate  (cost=27.80..30.37 rows=257 width=66) (actual time=0.308..0.317 rows=36 loops=1)
+                                                                    Group Key: game.home_team_id, game.stadium_id
+                                                                    Batches: 1  Memory Usage: 37kB
+                                                                    Buffers: shared hit=11
+                                                                    ->  Index Scan using game_season_idx on game  (cost=0.28..24.11 rows=493 width=26) (actual time=0.010..0.106 rows=493 loops=1)
+                                                                          Index Cond: (season = 2024)
+                                                                          Buffers: shared hit=11
+                                      ->  Bitmap Heap Scan on game g_1  (cost=1.54..17.73 rows=1 width=56) (actual time=0.012..0.014 rows=1 loops=29)
+                                            Recheck Cond: ((home_team_id = ranked.team_id) AND (season = 2024))
+                                            Filter: ((home_team_id = 'jYQJ19EqGR'::text) OR (away_team_id = 'jYQJ19EqGR'::text))
+                                            Rows Removed by Filter: 16
+                                            Heap Blocks: exact=207
+                                            Buffers: shared hit=265
+                                            ->  Bitmap Index Scan on game_home_team_season_idx  (cost=0.00..1.54 rows=16 width=0) (actual time=0.005..0.005 rows=17 loops=29)
+                                                  Index Cond: ((home_team_id = ranked.team_id) AND (season = 2024))
+                                                  Buffers: shared hit=58
+                                ->  Index Scan using stadium_pkey on stadium s  (cost=0.14..0.28 rows=1 width=44) (actual time=0.002..0.002 rows=1 loops=34)
+                                      Index Cond: (stadium_id = g_1.stadium_id)
+                                      Buffers: shared hit=68
+                          ->  Subquery Scan on ranked_1  (cost=43.23..52.23 rows=1 width=34) (actual time=0.011..0.037 rows=29 loops=34)
+                                Filter: (ranked_1.rn = 1)
+                                Buffers: shared hit=11
+                                ->  WindowAgg  (cost=43.23..49.01 rows=257 width=74) (actual time=0.011..0.033 rows=29 loops=34)
+                                      Run Condition: (row_number() OVER (?) <= 1)
+                                      Buffers: shared hit=11
+                                      ->  Sort  (cost=43.23..43.87 rows=257 width=34) (actual time=0.010..0.013 rows=36 loops=34)
+                                            Sort Key: counts_1.team_id, counts_1.games_at_stadium DESC, counts_1.stadium_id
+                                            Sort Method: quicksort  Memory: 26kB
+                                            Buffers: shared hit=11
+                                            ->  Subquery Scan on counts_1  (cost=27.80..32.94 rows=257 width=34) (actual time=0.300..0.317 rows=36 loops=1)
+                                                  Buffers: shared hit=11
+                                                  ->  HashAggregate  (cost=27.80..30.37 rows=257 width=66) (actual time=0.299..0.310 rows=36 loops=1)
+                                                        Group Key: game_1.home_team_id, game_1.stadium_id
+                                                        Batches: 1  Memory Usage: 37kB
+                                                        Buffers: shared hit=11
+                                                        ->  Index Scan using game_season_idx on game game_1  (cost=0.28..24.11 rows=493 width=26) (actual time=0.003..0.095 rows=493 loops=1)
+                                                              Index Cond: (season = 2024)
+                                                              Buffers: shared hit=11
+                    ->  Index Scan using stadium_pkey on stadium a  (cost=0.14..2.36 rows=1 width=44) (actual time=0.002..0.002 rows=1 loops=34)
+                          Index Cond: (stadium_id = ranked_1.stadium_id)
+                          Buffers: shared hit=68
+              ->  Index Only Scan using game_weather_pkey on game_weather w  (cost=0.28..0.95 rows=1 width=11) (actual time=0.004..0.004 rows=1 loops=34)
+                    Index Cond: (game_id = g_1.game_id)
+                    Heap Fetches: 6
+                    Buffers: shared hit=75
+        ->  Index Scan using game_pkey on game g  (cost=0.28..0.34 rows=1 width=19) (actual time=0.004..0.004 rows=1 loops=34)
+              Index Cond: (game_id = w.game_id)
+              Buffers: shared hit=102
+Planning:
+  Buffers: shared hit=46
+Planning Time: 1.975 ms
+Execution Time: 3.142 ms

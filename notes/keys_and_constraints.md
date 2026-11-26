@@ -53,6 +53,17 @@ Primary key columns are also required automatically.
 | stadium | city, latitude, longitude, elevation_m, turf | Currently filled for all 47 stadiums; `04_transform.py` also checks coordinates and elevation before loading |
 | game | attendance | NULL when not recorded: 53 games with recorded values below 1,000 (52 zeros, one value of 16) |
 
+## Indexes
+
+Every primary key has an index automatically (`team_pkey`, `stadium_pkey`, `game_pkey`, `game_weather_pkey`). PostgreSQL does not index foreign keys on its own. Step 6 adds two indexes in `sql/indexes.sql`, which `run_pipeline.py` runs after every load (a `--reset` drops them together with the tables).
+
+| Index | Columns | Serves |
+|---|---|---|
+| game_season_idx | game (season) | Season filters in the app and in the views when a season filter is pushed into them |
+| game_home_team_season_idx | game (home_team_id, season, stadium_id) | `team_home_base` (groups by these columns) and one team's home games in a season |
+
+Tested on Supabase (in a transaction that was rolled back) and left out: `game (away_team_id, season)`, because only `s6_rest_days` used it and it made that query slower (297 → 359 ms), and `game (stadium_id)`, because no test query used it. Measurements: `notes/explain_report.txt` (from `scripts/explain_step6.py`) and `notes/research_notes.md` ("Query performance (Step 6)").
+
 ## Views
 
 Defined in `sql/views.sql` and recreated by `05_load.py` after every load. A view stores no data; it is recalculated from `game` each time it is queried, so it cannot drift from the loaded games.
@@ -61,9 +72,9 @@ Defined in `sql/views.sql` and recreated by `05_load.py` after every load. A vie
 |---|---|---|
 | team_home_base | team_id, season, base_stadium_id, games_at_base, home_games | One row per team and season (185 rows). The base is the stadium where the team played the most regular-season home games that season (ties go to the lower stadium_id; none occur). `home_games` is the team's total home games that season (sum 3,145). Starting point of the away team's trip. |
 | game_conditions | game_id, season, kickoff_utc, kickoff_local, home_team_id, away_team_id, stadium_id, away_base_stadium_id, home_at_base, travel_km, tz_shift_h, time_zones_crossed, travel_direction, altitude_diff_m, outdoor | One row per game (3,145 rows): away trip origin (away team's home base), travel_km, tz_shift_h, time_zones_crossed, travel_direction, altitude_diff_m, outdoor, home_at_base, kickoff_local. Derived from game, stadium and team_home_base; not stored. |
-| game_analysis | all game_conditions columns, home_score, away_score, goal_diff, home_points, result, temperature_c, humidity_pct, precipitation_mm, wind_kmh | One row per game: all game_conditions columns plus home_score, away_score, goal_diff, home_points, result and kickoff weather (temperature_c, humidity_pct, precipitation_mm, wind_kmh). Derived from game_conditions, game and game_weather; not stored. Used by the Step 4 queries and later the app. |
+| game_analysis | all game_conditions columns, home_score, away_score, goal_diff, home_points, result, temperature_c, humidity_pct, precipitation_mm, wind_kmh | One row per game (3,145 rows): conditions plus result, points and kickoff weather. Derived from game_conditions, game and game_weather; not stored. Used by the analysis queries and later the app. |
 
-Both views are created with `security_invoker = true`, so they use the caller's rights and Row Level Security on the underlying tables also applies to them.
+All three views are created with `security_invoker = true`, so they use the caller's rights and Row Level Security on the underlying tables also applies to them.
 
 ## Row Level Security
 

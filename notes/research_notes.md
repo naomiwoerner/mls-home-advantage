@@ -157,4 +157,103 @@ Q2 – altitude and weather
 
 Robustness: results are the same without the 66 games played away from the home
 team's base. Weather is ERA5 grid data at the kickoff hour, not stadium readings.
-Not controlled: rest days, fixture congestion, roster rotation, crowd size.
+Not controlled: rest days (descriptive check only, finding 11), fixture congestion,
+roster rotation, crowd size.
+
+## Findings (Step 6)
+Queries: `sql/queries.sql` (named blocks s6_*), using CTEs and window functions.
+Python cross-check: `scripts/inspect_step6.py` (report `notes/step6_check.txt`).
+
+9. Season trend (s6_season_trend; LAG and a 3-season moving average weighted by
+   games): home PPG fell from 1.91 (2017) to 1.56 (2025), and the home-road gap
+   from 1.06 to 0.38 points per game. The 3-season average falls every season
+   (1.91, 1.87, 1.84, 1.77, 1.74, 1.67, 1.62); 2023 is the only season with a
+   small rise (+0.01). The largest single drop is 2023 to 2024 (−0.13). 2020 and
+   2021 are missing, so the 2022 row compares with 2019.
+   → The decline is gradual rather than a single break.
+10. Home-road gap by season (s6_team_gap_by_season; RANK within each season,
+    then summarised per team): Colorado's gap is positive in all 7 seasons and in
+    the top 5 in 3 of them (average rank 9.4, second only to Charlotte with 4
+    seasons). Real Salt Lake averages rank 9.9 but varies more (worst rank 29).
+    NYCFC (9.7) and Portland (10.0) are just as consistent.
+    → Supports finding 4 (Colorado's large gap is not a one-season effect), but
+    sea-level teams reach similar ranks, so altitude is one possible reason among
+    several. One season has only about 17 home and 17 away games, so a single
+    season's rank is noisy.
+11. Rest days (s6_rest_days; LAG over each team's schedule): when the home team
+    rested at least 2 days longer, home PPG is 1.82 (306 games, ±0.15, 52.9% home
+    wins); with similar rest 1.71 (2,416 games); when the away team rested at least
+    2 days longer 1.67 (326 games, ±0.14). The direction is as expected, but the
+    intervals overlap. Rest only counts MLS regular-season games, so teams that
+    also played cup, CONCACAF or Leagues Cup games had less rest than measured.
+    → No clear rest effect; rest was not added to the regression.
+
+## Query performance (Step 6)
+Script: `scripts/explain_step6.py`, report `notes/explain_report.txt` (EXPLAIN
+ANALYZE, median of 7 runs, times inside the database). Measured on Supabase
+(PostgreSQL 17.11), Nov 25.
+
+| query | without indexes | with indexes | materialized view |
+|---|---|---|---|
+| app query (Seattle, 2024) | 12.8 ms, 2,917 pages | 3.1 ms, 600 pages | 0.3 ms, 49 pages |
+| q1_distance (all games) | 150 ms, 28,655 pages | 147 ms, 70,975 pages | 3.0 ms, 128 pages |
+| s6_rest_days (all games) | 314 ms, 44,647 pages | 297 ms, 46,093 pages | 33 ms, 296 pages |
+
+- Before Step 6 only the primary keys were indexed. Added (sql/indexes.sql):
+  `game_season_idx (season)` and `game_home_team_season_idx (home_team_id,
+  season, stadium_id)`.
+- Two more indexes were tested on Supabase in a transaction that was rolled
+  back, and left out. `(away_team_id, season)` is used only by s6_rest_days,
+  and there it makes the query slower (297 → 359 ms, more pages read).
+  `(stadium_id)` is not used by any of the three test queries.
+- App-style query (one team's games in one season from game_analysis): the season
+  and team filters are pushed down into the views, so PostgreSQL only needs one
+  season. Without indexes it scans the whole game table 31 times (Seq Scan on
+  game). With the indexes, team_home_base reads one season through
+  game_season_idx (2 scans), and each home team's games that season are found
+  through game_home_team_season_idx (Bitmap Index Scan, 29 times). Pages read
+  2,917 → 600, time about 13 → 3 ms.
+- Queries over all games (q1_distance, s6_rest_days): indexes make little
+  difference in time (150 → 147 ms and 314 → 297 ms). They need every row
+  anyway, and most of the time is spent recomputing the views (home base,
+  haversine distance, time zone offsets) for every game. For q1_distance the
+  planner uses game_home_team_season_idx in 4,955 small lookups, which reads
+  more pages (28,655 → 70,975) without saving time. The plans also show a poor
+  row estimate: the planner expects 1 row from the team_home_base joins where
+  there are 3,145, and chooses nested loops for that reason.
+- Materialized view test (game_analysis stored as a table, then rolled back):
+  q1_distance 150 → 3 ms, app query 13 → 0.3 ms. Refreshing it takes about
+  180 ms (timed from the laptop, so network time is included).
+- Conclusion: at 3,145 games every query finishes in well under a second, which
+  is acceptable for the app, and caching in the app (Step 8) avoids repeating
+  the same query. The indexes are kept because they serve the app's
+  season and team filters. The views stay plain views (see Design tradeoffs).
+
+## Design tradeoffs
+- Derived measures as views, not stored values. Plain views always match the
+  loaded games and need no update step; the cost is that they are recomputed on
+  every query (measured above). Storing travel distance, time zones and altitude
+  as columns in game would also break 3NF: they depend on the team's home base,
+  which is derived from other rows of game, so a changed or added game could make
+  stored values wrong. A materialized view is the middle option: much faster
+  for full-table queries (about 150 → 3 ms in the test), but it must be
+  refreshed after every load, is stale if that is forgotten, and cannot use
+  security_invoker, so Row Level Security does not apply to it and the
+  read-only login needs its own grant. At this data size
+  plain views are fast enough; if the app feels slow, a materialized view
+  refreshed by run_pipeline.py is the next step. (Professor's view on this is
+  still pending.)
+- 3NF with four tables. Team and stadium details are stored once; game_weather
+  is a separate 1:1 table because it comes from a different source and only
+  serves the weather analysis. The cost is one more join per weather query; a
+  single wide table would be simpler for the app but would repeat team and
+  stadium data in every game row.
+- Weather at the kickoff hour only. One weather row per game keeps the model
+  simple and matches the question (conditions at kickoff). It misses changes
+  during the game (for example rain starting in the second half) and uses ERA5
+  grid values, not stadium readings. Storing all match hours would multiply the
+  weather rows and need a rule for which hour counts; the hourly raw files are
+  kept in data/raw/weather/, so this could be revisited.
+- Indexes. Only indexes that a measured plan used are kept: each index has to be
+  updated on every load and takes space, and on a small table the planner often
+  prefers a sequential scan anyway.
