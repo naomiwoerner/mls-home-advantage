@@ -1,0 +1,23 @@
+Step 7: read-only login check (check_readonly.py)
+Logged in as: mls_readonly; default_transaction_read_only = on; statement_timeout = 30s
+
+Reads (rows expected):
+  OK    team                 30   expected 30
+  OK    stadium              47   expected 47
+  OK    game               3145   expected 3145
+  OK    game_weather       3145   expected 3145
+  OK    team_home_base      185   expected 185
+  OK    game_conditions    3145   expected 3145
+  OK    game_analysis      3145   expected 3145
+
+Writes (each must be refused; READ WRITE transaction, rolled back):
+  OK    INSERT into team          refused: permission denied for table team
+  OK    UPDATE game               refused: permission denied for table game
+  OK    DELETE from game_weather  refused: permission denied for table game_weather
+  OK    TRUNCATE stadium          refused: permission denied for table stadium
+  OK    CREATE TABLE              refused: permission denied for schema public
+  OK    DROP VIEW game_analysis   refused: must be owner of view game_analysis
+  OK    ALTER TABLE game          refused: must be owner of table game
+  OK    UPDATE, default session   refused: cannot execute UPDATE in a read-only transaction
+
+PASS: read-only login reads everything and cannot write
