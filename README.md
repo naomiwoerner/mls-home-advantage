@@ -45,13 +45,14 @@ pip install -r requirements.txt
 cp .env.example .env                 # then put the connection string in .env
 ```
 
-`.env` holds one line:
+`.env` holds two lines:
 
 ```
-DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/postgres
+DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/postgres                  # owner login: pipeline scripts
+READONLY_DATABASE_URL=postgresql://mls_readonly.REF:PASSWORD@HOST:5432/postgres  # read-only login: the app
 ```
 
-`.env` is in `.gitignore` and is never committed.
+`.env` is in `.gitignore` and is never committed. The read-only login is set up with `sql/readonly_access.sql` (see the comments in that file).
 
 ## Run
 
@@ -72,7 +73,18 @@ python3 scripts/06_run_queries.py        # row counts and query results
 python3 scripts/inspect_conditions.py    # game_conditions vs Python (expect PASS)
 python3 scripts/inspect_findings.py      # analysis queries vs Python (expect PASS)
 python3 scripts/analysis_regression.py   # regression controlling for team strength
+python3 scripts/explain_step6.py         # EXPLAIN ANALYZE with/without indexes and materialized view
+python3 scripts/inspect_step6.py         # Step 6 queries vs Python (expect PASS)
+python3 scripts/check_readonly.py        # read-only login: reads work, writes refused (expect PASS)
 ```
+
+## App
+
+```bash
+python3 -m streamlit run app/app.py
+```
+
+Opens in the browser (http://localhost:8501). The app connects with the read-only login (`READONLY_DATABASE_URL`) and sends every query live to PostgreSQL. Sidebar filters: season range and team. Sections: overview (home advantage by season), travel and time zones, altitude, weather (outdoor stadiums only), team explorer. Each section has a "Show SQL" box with the query it ran. Code: `app/app.py` (page), `app/queries.py` (SQL), `app/db.py` (connection and caching).
 
 ## Raw data in this repository
 
@@ -85,15 +97,16 @@ python3 scripts/analysis_regression.py   # regression controlling for team stren
 ```
 data/raw/        downloaded source files (never edited)
 data/manual/     manual stadium supplement
-scripts/         pipeline (01–06), shared rules (common.py), checks (inspect_*.py)
-sql/             schema.sql, views.sql, queries.sql, readonly_access.sql
+scripts/         pipeline (01–06), shared rules (common.py), checks (inspect_*.py, check_readonly.py)
+sql/             schema.sql, views.sql, queries.sql, indexes.sql, readonly_access.sql
+app/             Streamlit app (app.py, queries.py, db.py)
 notes/           project status, research notes and findings, keys and constraints, ER diagram, check reports
 ```
 
 ## Status
 
-- Done: extraction, transformation, loading, views with derived measures, analysis queries, Python cross-checks, regression.
-- Next: indexes and advanced SQL, Streamlit app with a read-only database login (Dec 3), video (Dec 8), written explanation (Dec 11).
+- Done: extraction, transformation, loading, views with derived measures, analysis queries, Python cross-checks, regression, indexes and advanced SQL, read-only login, first version of the app.
+- Next: app polish (Dec 3 checkpoint), video (Dec 8), written explanation (Dec 11).
 
 ## Attribution
 

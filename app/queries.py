@@ -1,0 +1,229 @@
+"""
+queries.py - The SQL the app sends to the database.
+
+Every analysis query reads the view game_analysis (sql/views.sql) and takes the
+same parameters from the sidebar:
+    %(season_from)s, %(season_to)s   season range (2020 and 2021 are not in the data)
+    %(team)s                         a team_id, or NULL for all teams. In the
+                                     overview, travel, altitude and weather
+                                     sections it means "games hosted by this team".
+The groupings (bands) are the same as in sql/queries.sql (Step 4), so the app
+with all seasons and all teams shows the same numbers as the analysis queries.
+
+Shared measures per group:
+    games, home_win_pct, draw_pct, away_win_pct,
+    home_ppg (3 win / 1 draw / 0 loss), ppg_ci95 (+/- half-width of an
+    approximate 95% interval for home_ppg), goal_diff (home minus away goals).
+"""
+
+# Games that pass the sidebar filters. Used as the first CTE of each query.
+FILTERED = """
+filtered AS (
+    SELECT *
+    FROM game_analysis
+    WHERE season BETWEEN %(season_from)s AND %(season_to)s
+      AND (%(team)s::text IS NULL OR home_team_id = %(team)s::text)
+)"""
+
+MEASURES = """
+       COUNT(*)                                                        AS games,
+       ROUND(100.0 * AVG((result = 'home win')::int), 1)               AS home_win_pct,
+       ROUND(100.0 * AVG((result = 'draw')::int), 1)                   AS draw_pct,
+       ROUND(100.0 * AVG((result = 'away win')::int), 1)               AS away_win_pct,
+       ROUND(AVG(home_points), 2)                                      AS home_ppg,
+       ROUND(COALESCE(1.96 * STDDEV_SAMP(home_points) / SQRT(COUNT(*)), 0)::numeric, 2) AS ppg_ci95,
+       ROUND(AVG(goal_diff), 2)                                        AS goal_diff"""
+
+# --------------------------------------------------------------- lookups
+SEASONS = "SELECT DISTINCT season FROM game ORDER BY season"
+
+TEAMS = """
+SELECT team_id, team_name
+FROM team
+ORDER BY team_name"""
+
+# --------------------------------------------------------------- overview
+OVERVIEW_TOTALS = f"""
+WITH {FILTERED}
+SELECT {MEASURES},
+       ROUND(AVG(CASE home_points WHEN 0 THEN 3 WHEN 1 THEN 1 ELSE 0 END), 2) AS away_ppg,
+       ROUND(AVG(home_points) - AVG(CASE home_points WHEN 0 THEN 3 WHEN 1 THEN 1 ELSE 0 END), 2)
+                                                                       AS home_road_gap
+FROM filtered"""
+
+# Per season, with the change from the previous season in the data (LAG),
+# like s6_season_trend in sql/queries.sql.
+OVERVIEW_BY_SEASON = f"""
+WITH {FILTERED},
+per_season AS (
+    SELECT season,
+           {MEASURES.strip()},
+           ROUND(AVG(CASE home_points WHEN 0 THEN 3 WHEN 1 THEN 1 ELSE 0 END), 2) AS away_ppg
+    FROM filtered
+    GROUP BY season
+)
+SELECT *,
+       ROUND(home_ppg - LAG(home_ppg) OVER (ORDER BY season), 2)       AS home_ppg_change
+FROM per_season
+ORDER BY season"""
+
+# --------------------------------------------------------------- travel and time zones
+TRAVEL_DISTANCE = f"""
+WITH {FILTERED}
+SELECT CASE WHEN travel_km < 500  THEN '1: <500 km'
+            WHEN travel_km < 1500 THEN '2: 500-1,500 km'
+            WHEN travel_km < 3000 THEN '3: 1,500-3,000 km'
+            ELSE                       '4: >3,000 km' END             AS distance_band,
+       {MEASURES.strip()},
+       ROUND(AVG(travel_km))                                           AS avg_travel_km
+FROM filtered
+GROUP BY 1
+ORDER BY 1"""
+
+TIME_ZONES = f"""
+WITH {FILTERED}
+SELECT time_zones_crossed,
+       travel_direction,
+       {MEASURES.strip()}
+FROM filtered
+GROUP BY 1, 2
+ORDER BY 1, 2"""
+
+# --------------------------------------------------------------- altitude
+ALTITUDE = f"""
+WITH {FILTERED}
+SELECT CASE WHEN f.altitude_diff_m < -1000 THEN '1: < -1,000 m (Colorado or RSL away)'
+            WHEN f.altitude_diff_m <= 1000 THEN '2: -1,000 to +1,000 m'
+            WHEN t.team_name = 'Real Salt Lake' THEN '3: > +1,000 m, at Real Salt Lake'
+            ELSE                                     '4: > +1,000 m, at Colorado' END AS altitude_group,
+       {MEASURES.strip()}
+FROM filtered f
+JOIN team t ON t.team_id = f.home_team_id
+GROUP BY 1
+ORDER BY 1"""
+
+# Home-road gap per team for the selected seasons (team filter not applied:
+# the point is to compare all teams). Like q2_altitude_teams in sql/queries.sql.
+TEAM_GAPS = """
+WITH seasons AS (
+    SELECT * FROM game_analysis
+    WHERE season BETWEEN %(season_from)s AND %(season_to)s
+),
+team_games AS (
+    SELECT home_team_id AS team_id, 'home' AS venue, home_points AS points FROM seasons
+    UNION ALL
+    SELECT away_team_id, 'away', CASE home_points WHEN 0 THEN 3 WHEN 1 THEN 1 ELSE 0 END FROM seasons
+),
+per_team AS (
+    SELECT team_id,
+           COUNT(*) FILTER (WHERE venue = 'home')      AS home_games,
+           AVG(points) FILTER (WHERE venue = 'home')   AS home_ppg,
+           AVG(points) FILTER (WHERE venue = 'away')   AS away_ppg
+    FROM team_games
+    GROUP BY team_id
+)
+SELECT RANK() OVER (ORDER BY p.home_ppg - p.away_ppg DESC)       AS gap_rank,
+       t.team_id,
+       t.team_name,
+       p.home_games,
+       ROUND(p.home_ppg, 2)                                      AS home_ppg,
+       ROUND(p.away_ppg, 2)                                      AS away_ppg,
+       ROUND(p.home_ppg - p.away_ppg, 2)                         AS home_road_gap,
+       ROUND(MAX(s.elevation_m))                                 AS home_elevation_m
+FROM per_team p
+JOIN team t ON t.team_id = p.team_id
+LEFT JOIN team_home_base b ON b.team_id = p.team_id
+                          AND b.season BETWEEN %(season_from)s AND %(season_to)s
+LEFT JOIN stadium s ON s.stadium_id = b.base_stadium_id
+GROUP BY t.team_id, t.team_name, p.home_games, p.home_ppg, p.away_ppg
+ORDER BY gap_rank, t.team_name"""
+
+# --------------------------------------------------------------- weather (outdoor only)
+WEATHER_BANDS = {
+    "Temperature": """CASE WHEN temperature_c < 5  THEN '1: < 5 °C'
+            WHEN temperature_c < 10 THEN '2: 5-10 °C'
+            WHEN temperature_c < 15 THEN '3: 10-15 °C'
+            WHEN temperature_c < 20 THEN '4: 15-20 °C'
+            WHEN temperature_c < 25 THEN '5: 20-25 °C'
+            WHEN temperature_c < 30 THEN '6: 25-30 °C'
+            ELSE                         '7: 30 °C and above' END""",
+    "Rain": """CASE WHEN precipitation_mm = 0 THEN '1: dry (0 mm/h)'
+            WHEN precipitation_mm < 1 THEN '2: light (0.1-0.9 mm/h)'
+            ELSE                           '3: rain (1 mm/h and more)' END""",
+    "Wind": """CASE WHEN wind_kmh < 10 THEN '1: < 10 km/h'
+            WHEN wind_kmh < 20 THEN '2: 10-20 km/h'
+            WHEN wind_kmh < 25 THEN '3: 20-25 km/h'
+            ELSE                    '4: 25 km/h and above' END""",
+}
+
+
+def weather_query(measure):
+    """Outdoor games only (roofed stadiums excluded), grouped by one weather band.
+    `measure` must be a key of WEATHER_BANDS (fixed SQL, no user text)."""
+    band = WEATHER_BANDS[measure]
+    return f"""
+WITH {FILTERED}
+SELECT {band} AS band,
+       {MEASURES.strip()}
+FROM filtered
+WHERE outdoor
+GROUP BY 1
+ORDER BY 1"""
+
+
+WEATHER_TOTALS = f"""
+WITH {FILTERED}
+SELECT COUNT(*) FILTER (WHERE outdoor)                        AS outdoor_games,
+       COUNT(*) FILTER (WHERE NOT outdoor)                    AS roofed_games,
+       ROUND(AVG(temperature_c) FILTER (WHERE outdoor)::numeric, 1)   AS avg_temp_c,
+       ROUND(AVG(wind_kmh) FILTER (WHERE outdoor)::numeric, 1)        AS avg_wind_kmh,
+       COUNT(*) FILTER (WHERE outdoor AND precipitation_mm > 0) AS wet_games
+FROM filtered"""
+
+# --------------------------------------------------------------- team explorer
+# One team, home and away, per season. Uses %(team)s (required here).
+TEAM_BY_SEASON = """
+WITH team_games AS (
+    SELECT season, 'home' AS venue, home_points AS points, goal_diff
+    FROM game_analysis
+    WHERE home_team_id = %(team)s AND season BETWEEN %(season_from)s AND %(season_to)s
+    UNION ALL
+    SELECT season, 'away', CASE home_points WHEN 0 THEN 3 WHEN 1 THEN 1 ELSE 0 END, -goal_diff
+    FROM game_analysis
+    WHERE away_team_id = %(team)s AND season BETWEEN %(season_from)s AND %(season_to)s
+)
+SELECT season,
+       venue,
+       COUNT(*)                     AS games,
+       ROUND(AVG(points), 2)        AS ppg,
+       ROUND(AVG(goal_diff), 2)     AS goal_diff
+FROM team_games
+GROUP BY season, venue
+ORDER BY season, venue"""
+
+# Every game of the team in the selected seasons. This is the query the Step 6
+# indexes were measured for (game_season_idx, game_home_team_season_idx).
+TEAM_GAMES = """
+SELECT (ga.kickoff_local)::date                                    AS date_local,
+       ga.season,
+       CASE WHEN ga.home_team_id = %(team)s THEN 'home' ELSE 'away' END AS venue,
+       opp.team_name                                               AS opponent,
+       s.name                                                      AS stadium,
+       CASE WHEN ga.home_team_id = %(team)s
+            THEN ga.home_score || '-' || ga.away_score
+            ELSE ga.away_score || '-' || ga.home_score END         AS score,
+       CASE WHEN ga.result = 'draw' THEN 'D'
+            WHEN (ga.result = 'home win') = (ga.home_team_id = %(team)s) THEN 'W'
+            ELSE 'L' END                                           AS result,
+       ga.travel_km                                                AS away_travel_km,
+       ga.time_zones_crossed                                       AS away_time_zones,
+       ga.travel_direction                                         AS away_direction,
+       ga.altitude_diff_m                                          AS away_altitude_diff_m,
+       CASE WHEN ga.outdoor THEN ROUND(ga.temperature_c::numeric, 1) END AS temp_c_outdoor
+FROM game_analysis ga
+JOIN team opp  ON opp.team_id = CASE WHEN ga.home_team_id = %(team)s
+                                     THEN ga.away_team_id ELSE ga.home_team_id END
+JOIN stadium s ON s.stadium_id = ga.stadium_id
+WHERE ga.season BETWEEN %(season_from)s AND %(season_to)s
+  AND (ga.home_team_id = %(team)s OR ga.away_team_id = %(team)s)
+ORDER BY ga.kickoff_utc"""

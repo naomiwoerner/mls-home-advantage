@@ -79,3 +79,16 @@ All three views are created with `security_invoker = true`, so they use the call
 ## Row Level Security
 
 Row Level Security is enabled on all four tables. It is an access rule rather than a data constraint: with no policies, it blocks access through Supabase's web API. The login used by the scripts owns the tables, so it is not affected.
+
+## Read-only login (Step 7)
+
+`sql/readonly_access.sql` creates the role `mls_readonly`, used by the app and offered to the instructor. `run_pipeline.py` reruns the file after every load, because `05_load.py --reset` drops the tables and with them their grants and policies (the role and its password stay).
+
+| Rule | Effect |
+|---|---|
+| GRANT USAGE ON SCHEMA public; GRANT SELECT on the 4 tables and 3 views | Can read; no INSERT, UPDATE, DELETE, TRUNCATE, CREATE |
+| Policy `mls_readonly_select` (FOR SELECT, USING true) on each table | Row Level Security lets this role read every row. Without it the role would see 0 rows, in the tables and in the views (`security_invoker = true`). `anon` and `authenticated` stay blocked |
+| `default_transaction_read_only = on` | Every session is read-only, so even a wrong GRANT could not write |
+| `statement_timeout = 30s`, `idle_in_transaction_session_timeout = 60s` | A runaway query or forgotten transaction ends on its own |
+
+The password is set once by hand in the Supabase SQL Editor and is kept only in `.env`. `scripts/check_readonly.py` tests the login: all 7 relations return their full row counts and 8 kinds of write are refused (report `notes/readonly_check.txt`).

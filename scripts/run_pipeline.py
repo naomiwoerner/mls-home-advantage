@@ -13,10 +13,15 @@ Steps (each is a separate script; the pipeline stops at the first failure):
                           (--reset: drop the 4 tables first and rebuild from scratch)
     5. sql/indexes.sql    Step 6 indexes (IF NOT EXISTS, so safe on every run;
                           needed after --reset, which drops them with the tables)
-    6. 06_run_queries.py  row counts and analysis query results
-    7. verify             compare database counts with EXPECTED below
-    8. checks             inspect_conditions.py, inspect_findings.py and
-                          inspect_step6.py (with --checks)
+    6. sql/readonly_access.sql
+                          Step 7 read-only login: SELECT grants and Row Level
+                          Security policies for mls_readonly (safe on every run;
+                          needed after --reset, which drops them with the tables;
+                          the role and its password are not changed)
+    7. 06_run_queries.py  row counts and analysis query results
+    8. verify             compare database counts with EXPECTED below
+    9. checks             inspect_conditions.py, inspect_findings.py,
+                          inspect_step6.py and check_readonly.py (with --checks)
 
 Rerun test (--rerun-test): runs 05_load.py a second time after step 4 and
 verifies again, to show that loading twice does not duplicate or change rows.
@@ -38,6 +43,7 @@ import time
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEATHER_COMBINED = "data/raw/weather_hourly.csv"
 INDEXES_SQL = "sql/indexes.sql"
+READONLY_SQL = "sql/readonly_access.sql"
 
 # Expected values after a full rebuild from the raw files (Nov 19 load).
 # If a change to the data rules is intended, update these numbers and note why
@@ -60,6 +66,16 @@ EXPECTED = {
     "sum of home points":          ("SELECT SUM(home_points) FROM game_analysis", 5403),
     "Step 6 indexes on game":      ("SELECT COUNT(*) FROM pg_indexes WHERE tablename = 'game' "
                                     "AND indexname IN ('game_season_idx', 'game_home_team_season_idx')", 2),
+    # Step 7: read-only login (sql/readonly_access.sql)
+    "read-only: SELECT on tables/views": (
+        "SELECT COUNT(*) FROM (VALUES ('team'), ('stadium'), ('game'), ('game_weather'), "
+        "('team_home_base'), ('game_conditions'), ('game_analysis')) v(rel) "
+        "WHERE has_table_privilege('mls_readonly', rel, 'SELECT')", 7),
+    "read-only: write rights":     (
+        "SELECT COUNT(*) FROM (VALUES ('team'), ('stadium'), ('game'), ('game_weather')) v(rel) "
+        "WHERE has_table_privilege('mls_readonly', rel, 'INSERT, UPDATE, DELETE, TRUNCATE')", 0),
+    "read-only: RLS read policies": ("SELECT COUNT(*) FROM pg_policies "
+                                    "WHERE policyname = 'mls_readonly_select' AND cmd = 'SELECT'", 4),
 }
 
 
@@ -102,6 +118,16 @@ def apply_indexes():
     print(f"<<< {INDEXES_SQL} applied", flush=True)
 
 
+def apply_readonly():
+    """Run sql/readonly_access.sql (grants and RLS policies for mls_readonly)."""
+    print(f"\n{'=' * 70}\n>>> {READONLY_SQL}\n{'=' * 70}", flush=True)
+    con = connect()
+    con.cursor().execute(open(READONLY_SQL).read())
+    con.commit()
+    con.close()
+    print(f"<<< {READONLY_SQL} applied", flush=True)
+
+
 def verify(label):
     """Compare database counts with EXPECTED. Returns True when all match."""
     print(f"\n{'=' * 70}\n>>> verify ({label})\n{'=' * 70}")
@@ -113,7 +139,7 @@ def verify(label):
         value = cur.fetchone()[0]
         ok = value == expected
         all_ok &= ok
-        print(f"  {'OK  ' if ok else 'DIFF'}  {name:<30} {value!s:>6}   expected {expected}")
+        print(f"  {'OK  ' if ok else 'DIFF'}  {name:<34} {value!s:>6}   expected {expected}")
     con.close()
     print("  PASS: all counts as expected" if all_ok
           else "  CHECK: some counts differ from EXPECTED (see DIFF lines)")
@@ -129,7 +155,8 @@ def main():
     parser.add_argument("--rerun-test", action="store_true",
                         help="load a second time and verify that nothing changed")
     parser.add_argument("--checks", action="store_true",
-                        help="also run inspect_conditions.py, inspect_findings.py and inspect_step6.py")
+                        help="also run inspect_conditions.py, inspect_findings.py, inspect_step6.py "
+                             "and check_readonly.py")
     parser.add_argument("--skip-queries", action="store_true",
                         help="skip 06_run_queries.py")
     args = parser.parse_args()
@@ -145,11 +172,13 @@ def main():
     run_script("04_transform.py")
     run_script("05_load.py", *(["--reset"] if args.reset else []))
     apply_indexes()
+    apply_readonly()
     ok = verify("after load")
 
     if args.rerun_test:
         run_script("05_load.py")
         apply_indexes()
+        apply_readonly()
         ok &= verify("after second load, no --reset")
 
     if not args.skip_queries:
@@ -159,12 +188,10 @@ def main():
         run_script("inspect_conditions.py")
         run_script("inspect_findings.py")
         run_script("inspect_step6.py")
+        run_script("check_readonly.py")
 
     print(f"\nPipeline finished in {time.time() - start:.0f} s. "
           f"{'All counts as expected.' if ok else 'Some counts differ - see verify output.'}")
-    if args.reset:
-        print("Reminder: after --reset, rerun sql/readonly_access.sql in the Supabase "
-              "SQL Editor once the read-only login exists.")
     sys.exit(0 if ok else 1)
 
 
