@@ -105,6 +105,79 @@ def test_card_markdown():
     assert md == f"No clear difference: x.\n\n:gray[{ins.CAVEAT}]"
 
 
+def test_trend_sentences():
+    df = pd.DataFrame({"season": [2017, 2018, 2025], "home_ppg": [1.91, 1.83, 1.56],
+                       "away_ppg": [0.85, 0.96, 1.18], "home_road_gap": [1.06, 0.87, 0.38]})
+    lines = ins.trend_sentences(df)
+    assert lines[0] == "Home teams earned 1.91 points per game in 2017 and 1.56 in 2025 (0.35 lower).", lines
+    assert lines[1] == ("The home-road gap (home minus away points per game) went from 1.06 to "
+                        "0.38."), lines
+    assert lines[2] == "Seasons 2020 and 2021 are not in the data."
+    one = ins.trend_sentences(df.iloc[[2]], host="Seattle Sounders FC")
+    assert one == ["In 2025, Seattle Sounders FC earned 1.56 points per game at home and its "
+                   "visitors 1.18, a home-road gap of 0.38."], one
+    assert ins.trend_sentences(df.iloc[0:0]) is None
+
+
+REPORT = """== Model A1 home points, all games (n = 3145, R-squared 0.049) ==
+             variable   coef  ci95_low  ci95_high  p_value
+3      altitude_up_km  0.082    -0.058      0.222    0.251
+4    altitude_down_km  0.172     0.043      0.301    0.009
+
+== Robustness: A1 without games away from the home base (n = 3079) ==
+4    altitude_down_km  0.179     0.050      0.309    0.006
+"""
+
+
+def test_parse_regression():
+    r = ins.parse_regression(REPORT)
+    assert list(r) == ["A1"], r
+    assert r["A1"]["r2"] == 0.049 and r["A1"]["n"] == 3145
+    assert r["A1"]["altitude_down_km"] == (0.172, 0.043, 0.301, 0.009)
+    assert r["A1"]["altitude_up_km"] == (0.082, -0.058, 0.222, 0.251)
+
+
+def altitude_inputs(col_all_ppg=1.12, col_rank=1, at_games=110):
+    gaps = pd.DataFrame({
+        "team_name": ["Colorado Rapids", "Real Salt Lake", "Team C"],
+        "gap_rank": [col_rank, 2, 3 if col_rank == 1 else 1], "away_rank": [3, 2, 1],
+        "home_ppg": [1.61, 1.87, 1.70], "away_ppg": [0.64, 1.02, 1.30],
+        "home_road_gap": [0.97, 0.85, 0.40], "all_ppg": [col_all_ppg, 1.45, 1.50]})
+    visits = groups(("Colorado Rapids", at_games, 1.65, 0.25), ("Real Salt Lake", at_games, 1.85, 0.25),
+                    ("Colorado Rapids", 110, 2.15, 0.22), ("Real Salt Lake", 110, 1.77, 0.24))
+    visits = visits.rename(columns={"band": "altitude_team"})
+    visits.insert(0, "side", ["at altitude"] * 2 + ["sea-level host"] * 2)
+    visits["ppg_exact"], visits["ci_exact"] = visits["home_ppg"], visits["ppg_ci95"]
+    league = {"home_ppg": 1.72, "away_ppg": 1.03, "ppg_exact": 1.7180, "team_ppg": 1.38}
+    return gaps, visits, league
+
+
+def test_altitude_card_all_seasons_shape():
+    card = ins.altitude_card(*altitude_inputs(), regression=ins.parse_regression(REPORT))
+    f = " ".join(card["finding"])
+    assert f.startswith("Colorado has the largest home-road gap (0.97, rank 1 of 3)."), f
+    assert "its away PPG (0.64) is the lowest of all teams" in f, f
+    assert "not clearly different from the average (1.65 and 1.85, 110 games each)" in f, f
+    assert "Sea-level teams hosting Colorado or Real Salt Lake earn more points than average (1.96 in 220 games)" in f, f
+    assert "This comes mainly from games against Colorado (2.15 in 110 games;" in f, f
+    assert "mostly" not in f and "because" not in f.lower()
+    assert card["explanations"][0].startswith("Team strength: Colorado's overall results in these "
+                                              "seasons were below the league level (1.12"), card
+    assert "+0.17 per 1,000 m" in card["explanations"][2], card
+    assert card["caveat"][-1] == ins.CAVEAT
+    md = ins.altitude_markdown(card)
+    assert md.index("**Possible explanations**") > md.index("Sea-level teams")
+
+
+def test_altitude_card_other_rank_strength_and_few_games():
+    card = ins.altitude_card(*altitude_inputs(col_all_ppg=1.47, col_rank=2, at_games=16))
+    f = " ".join(card["finding"])
+    assert f.startswith("Colorado's home-road gap is 0.97 (rank 2 of 3)."), f
+    assert "at Colorado 1.65 in 16 games (too few games to compare)" in f, f
+    assert "were above the league level (1.47" in card["explanations"][0], card
+    assert len(card["explanations"]) == 2   # no regression report given
+
+
 if __name__ == "__main__":
     checks = [f for name, f in sorted(globals().items()) if name.startswith("test_")]
     for check in checks:

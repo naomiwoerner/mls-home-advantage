@@ -28,8 +28,8 @@ WEATHER = ["Temperature", "Rain", "Wind"]
 def run(seasons, team, measure=None):
     at = AppTest.from_file(APP, default_timeout=120)
     at.run()
-    at.select_slider[0].set_value(seasons)
-    at.selectbox[0].set_value(team)
+    at.sidebar.select_slider[0].set_value(seasons)
+    at.sidebar.selectbox[0].set_value(team)
     at.run()
     if measure:
         at.session_state["weather_measure"] = measure
@@ -38,7 +38,8 @@ def run(seasons, team, measure=None):
 
 
 def texts(at):
-    cards = [m.value for m in at.markdown if "average" in m.value or "Too few" in m.value]
+    cards = [m.value for m in at.markdown
+             if any(k in m.value for k in ("average", "Too few", "Home teams earned", "In 20"))]
     metrics = {m.label: m.value for m in at.metric}
     infos = [i.value for i in at.info]
     return cards, metrics, infos
@@ -64,6 +65,17 @@ def main(verbose):
                     print(f"        card   {card.splitlines()[0]}")
                 for info in infos:
                     print(f"        info   {info}")
+    # Team explorer: pick a team in the tab's own selectbox (host team stays "All teams")
+    at = run((2017, 2025), "All teams")
+    at.selectbox(key="explorer_team").set_value("Colorado Rapids").run()
+    if at.exception:
+        failures += 1
+        print(f"FAIL  explorer Colorado Rapids: {at.exception[0].message}")
+    else:
+        metrics = {m.label: m.value for m in at.metric}
+        print(f"OK    explorer Colorado Rapids: games {metrics.get('Games')}, home "
+              f"{metrics.get('Home PPG')}, away {metrics.get('Away PPG')}, gap "
+              f"{metrics.get('Home-road gap')}, rank {metrics.get('Gap rank')}")
     print("PASS" if not failures else f"FAIL: {failures} runs raised an exception")
     return failures
 

@@ -54,7 +54,10 @@ WITH {FILTERED}
 SELECT {MEASURES},
        ROUND(AVG(CASE home_points WHEN 0 THEN 3 WHEN 1 THEN 1 ELSE 0 END), 2) AS away_ppg,
        ROUND(AVG(home_points) - AVG(CASE home_points WHEN 0 THEN 3 WHEN 1 THEN 1 ELSE 0 END), 2)
-                                                                       AS home_road_gap
+                                                                       AS home_road_gap,
+       -- points per team and game, home and away together (each game gives both)
+       ROUND((AVG(home_points) + AVG(CASE home_points WHEN 0 THEN 3 WHEN 1 THEN 1 ELSE 0 END)) / 2, 2)
+                                                                       AS team_ppg
 FROM filtered"""
 
 # Per season, with the change from the previous season in the data (LAG),
@@ -127,7 +130,8 @@ per_team AS (
            COUNT(*) FILTER (WHERE venue = 'home')      AS home_games,
            COUNT(*) FILTER (WHERE venue = 'away')      AS away_games,
            AVG(points) FILTER (WHERE venue = 'home')   AS home_ppg,
-           AVG(points) FILTER (WHERE venue = 'away')   AS away_ppg
+           AVG(points) FILTER (WHERE venue = 'away')   AS away_ppg,
+           AVG(points)                                 AS all_ppg
     FROM team_games
     GROUP BY team_id
 )
@@ -139,14 +143,33 @@ SELECT RANK() OVER (ORDER BY p.home_ppg - p.away_ppg DESC)       AS gap_rank,
        ROUND(p.home_ppg, 2)                                      AS home_ppg,
        ROUND(p.away_ppg, 2)                                      AS away_ppg,
        ROUND(p.home_ppg - p.away_ppg, 2)                         AS home_road_gap,
+       ROUND(p.all_ppg, 2)                                       AS all_ppg,
+       RANK() OVER (ORDER BY p.away_ppg DESC)                    AS away_rank,
        ROUND(MAX(s.elevation_m))                                 AS home_elevation_m
 FROM per_team p
 JOIN team t ON t.team_id = p.team_id
 LEFT JOIN team_home_base b ON b.team_id = p.team_id
                           AND b.season BETWEEN %(season_from)s AND %(season_to)s
 LEFT JOIN stadium s ON s.stadium_id = b.base_stadium_id
-GROUP BY t.team_id, t.team_name, p.home_games, p.away_games, p.home_ppg, p.away_ppg
+GROUP BY t.team_id, t.team_name, p.home_games, p.away_games, p.home_ppg, p.away_ppg, p.all_ppg
 ORDER BY gap_rank, t.team_name"""
+
+# Games with a large altitude difference, by altitude team and side, for the
+# altitude answer card. Run with team = NULL: the card always uses all teams.
+#   side 'at altitude': the altitude team hosts a visitor from low altitude
+#   side 'sea-level host': a low-altitude team hosts the altitude team
+# (Colorado vs Real Salt Lake games have a small difference and are not here.)
+ALTITUDE_VISITS = f"""
+WITH {FILTERED}
+SELECT CASE WHEN f.altitude_diff_m > 1000 THEN 'at altitude' ELSE 'sea-level host' END AS side,
+       t.team_name                                                     AS altitude_team,
+       {MEASURES.strip()}
+FROM filtered f
+JOIN team t ON t.team_id = CASE WHEN f.altitude_diff_m > 1000 THEN f.home_team_id
+                                ELSE f.away_team_id END
+WHERE ABS(f.altitude_diff_m) > 1000
+GROUP BY 1, 2
+ORDER BY 1, 2"""
 
 # --------------------------------------------------------------- weather (outdoor only)
 WEATHER_BANDS = {

@@ -99,3 +99,209 @@ def card_markdown(lines):
     if caveat:
         text += f"\n\n:gray[{caveat}]"
     return text
+
+
+# ------------------------------------------------------------------ status of one group
+def status(row, reference):
+    """'few', 'above', 'below' or 'none' (interval overlaps the reference), plus the
+    margin by which the interval clears the reference (0 for 'few'/'none')."""
+    if int(row["games"]) < MIN_GAMES:
+        return "few", 0.0
+    low, high = _interval(row)
+    if low > reference:
+        return "above", low - reference
+    if high < reference:
+        return "below", reference - high
+    return "none", 0.0
+
+
+def _ppg_games(row):
+    return f"{float(row['home_ppg']):.2f} in {_games(row['games'])}"
+
+
+def _status_words(st, margin):
+    words = {"above": "higher than average", "below": "lower than average",
+             "none": "not clearly different from the average",
+             "few": "too few games to compare"}[st]
+    if st in ("above", "below") and margin < JUST_MARGIN:
+        words += f" (only just {'above' if st == 'above' else 'below'} the average)"
+    return words
+
+
+# ------------------------------------------------------------------ overview trend
+def trend_sentences(by_season, host=None):
+    """Overview card: first vs last season of the selection (home PPG and gap).
+    by_season: OVERVIEW_BY_SEASON result (season, home_ppg, away_ppg, home_road_gap).
+    host: team name when the selection is one host team's games, else None."""
+    who = "home teams" if host is None else host
+    at_home = "" if host is None else " at home"
+    visitors = "away teams" if host is None else "its visitors"
+    if by_season is None or by_season.empty:
+        return None
+    first, last = by_season.iloc[0], by_season.iloc[-1]
+    if len(by_season) == 1:
+        return [f"In {int(first['season'])}, {who} earned {first['home_ppg']:.2f} points "
+                f"per game{at_home} and {visitors} {first['away_ppg']:.2f}, a home-road gap of "
+                f"{first['home_road_gap']:.2f}."]
+    f_s, l_s = int(first["season"]), int(last["season"])
+    change = float(last["home_ppg"]) - float(first["home_ppg"])
+    direction = ("lower" if change < 0 else "higher") if abs(change) >= 0.005 else "the same"
+    lines = [f"{who[0].upper() + who[1:]} earned {first['home_ppg']:.2f} points per game{at_home} in {f_s} and "
+             f"{last['home_ppg']:.2f} in {l_s}"
+             + ("." if direction == "the same" else f" ({abs(change):.2f} {direction}).")]
+    lines.append(f"The home-road gap (home minus away points per game) went from "
+                 f"{first['home_road_gap']:.2f} to {last['home_road_gap']:.2f}.")
+    if f_s < 2020 < l_s:
+        lines.append("Seasons 2020 and 2021 are not in the data.")
+    return lines
+
+
+# ------------------------------------------------------------------ regression report
+def parse_regression(text):
+    """Read notes/regression_report.txt (written by analysis_regression.py).
+    Returns {model: {"r2": float, "n": int, variable: (coef, low, high, p)}} for the
+    models A1, A2, B1, B2 (robustness sections are skipped)."""
+    import re
+    models, current = {}, None
+    for line in text.splitlines():
+        head = re.match(r"== Model (\w+) .*\(n = (\d+), R-squared ([\d.]+)\) ==", line)
+        if head:
+            current = head.group(1)
+            models[current] = {"n": int(head.group(2)), "r2": float(head.group(3))}
+            continue
+        if line.startswith("=="):
+            current = None
+            continue
+        row = re.match(r"\s*\d+\s+(\w+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+([\d.]+)\s*$", line)
+        if current and row:
+            models[current][row.group(1)] = tuple(float(row.group(i)) for i in range(2, 6))
+    return models
+
+
+# ------------------------------------------------------------------ altitude card
+def altitude_card(gaps, visits, league, regression=None):
+    """Altitude answer card for the current season range, all teams.
+
+    gaps       TEAM_GAPS result (team_name, gap_rank, away_rank, home_ppg, away_ppg,
+               home_road_gap, all_ppg)
+    visits     ALTITUDE_VISITS result (side, altitude_team, measures)
+    league     OVERVIEW_TOTALS row for all teams (home_ppg, ppg_exact, team_ppg)
+    regression parse_regression() result or None
+    Returns {"finding": [...], "explanations": [...], "caveat": [...]}, or None if
+    Colorado or Real Salt Lake has no games in the range.
+    """
+    col_name, rsl_name = "Colorado Rapids", "Real Salt Lake"
+    teams = gaps.set_index("team_name")
+    if col_name not in teams.index or rsl_name not in teams.index or visits.empty:
+        return None
+    col, n_teams = teams.loc[col_name], len(teams)
+    ref = float(league["ppg_exact"])
+    finding = []
+
+    rank = int(col["gap_rank"])
+    if rank == 1:
+        finding.append(f"Colorado has the largest home-road gap ({col['home_road_gap']:.2f}, "
+                       f"rank 1 of {n_teams}).")
+    else:
+        finding.append(f"Colorado's home-road gap is {col['home_road_gap']:.2f} "
+                       f"(rank {rank} of {n_teams}).")
+    side = "below" if col["home_ppg"] < league["home_ppg"] else (
+        "above" if col["home_ppg"] > league["home_ppg"] else "equal to")
+    away_rank = int(col["away_rank"])
+    away_text = ("the lowest of all teams" if away_rank == n_teams
+                 else f"rank {away_rank} of {n_teams}")
+    finding.append(f"Its home PPG ({col['home_ppg']:.2f}) is {side} the league home average "
+                   f"({league['home_ppg']:.2f}), and its away PPG ({col['away_ppg']:.2f}) is "
+                   f"{away_text}.")
+
+    def row(side_name, team):
+        hit = visits[(visits["side"] == side_name) & (visits["altitude_team"] == team)]
+        return None if hit.empty else hit.iloc[0]
+
+    # Home results at the two altitude teams against visitors from low altitude
+    at = [(name, row("at altitude", team)) for name, team in
+          (("Colorado", col_name), ("Real Salt Lake", rsl_name))]
+    at = [(n, r) for n, r in at if r is not None]
+    states = [status(r, ref) for _, r in at]
+    if at and all(s == "none" for s, _ in states):
+        games = [int(r["games"]) for _, r in at]
+        g_text = (f"{games[0]:,} games each" if len(set(games)) == 1
+                  else " and ".join(f"{g:,}" for g in games) + " games")
+        ppgs = " and ".join("{:.2f}".format(float(r["home_ppg"])) for _, r in at)
+        finding.append("Home results at " + " and at ".join(n for n, _ in at)
+                       + " against visitors from low altitude are not clearly different from "
+                       f"the average ({ppgs}, {g_text}).")
+    elif at:
+        parts = [f"at {n} {_ppg_games(r)} ({_status_words(*s)})" for (n, r), s in zip(at, states)]
+        finding.append("Home results against visitors from low altitude: " + "; ".join(parts) + ".")
+
+    # Sea-level teams hosting Colorado or Real Salt Lake: combined, then per visitor
+    hosts = visits[visits["side"] == "sea-level host"]
+    if not hosts.empty:
+        games = int(hosts["games"].sum())
+        pts = float((hosts["ppg_exact"] * hosts["games"]).sum())
+        ppg = pts / games
+        # interval of the combined group from the two groups' variances
+        var = float((((hosts["ci_exact"] / 1.96) ** 2) * hosts["games"] ** 2).sum()) / games ** 2
+        combined = {"games": games, "home_ppg": round(ppg, 2), "ppg_exact": ppg,
+                    "ci_exact": 1.96 * var ** 0.5}
+        st_all, m_all = status(combined, ref)
+        verb = {"above": "earn more points than average",
+                "below": "earn fewer points than average",
+                "none": "are not clearly different from the average",
+                "few": "have too few games to compare"}[st_all]
+        if st_all in ("above", "below") and m_all < JUST_MARGIN:
+            verb += f" (only just {'above' if st_all == 'above' else 'below'} the average)"
+        finding.append(f"Sea-level teams hosting Colorado or Real Salt Lake {verb} "
+                       f"({ppg:.2f} in {_games(games)}).")
+        per = {t: row("sea-level host", t) for t in (col_name, rsl_name)}
+        per_state = {t: status(r, ref)[0] for t, r in per.items() if r is not None}
+        if st_all in ("above", "below") and len(per_state) == 2 \
+                and sorted(per_state.values()).count(st_all) == 1:
+            main = next(t for t, s in per_state.items() if s == st_all)
+            other = next(t for t in per_state if t != main)
+            short = {col_name: "Colorado", rsl_name: "Real Salt Lake"}
+            finding.append(f"This comes mainly from games against {short[main]} "
+                           f"({_ppg_games(per[main])}; against {short[other]} "
+                           f"{float(per[other]['home_ppg']):.2f}, "
+                           f"{_status_words(*status(per[other], ref))}).")
+
+    diff = float(col["all_ppg"]) - float(league["team_ppg"])
+    level = ("about equal to" if abs(diff) < 0.05 else
+             "below" if diff < 0 else "above")
+    explanations = [
+        f"Team strength: Colorado's overall results in these seasons were {level} the league "
+        f"level ({col['all_ppg']:.2f} points per game, league {league['team_ppg']:.2f}), and "
+        "the gap alone cannot separate a home from an away side.",
+        "A possible cost of travelling down from altitude for the away team.",
+    ]
+    if regression and "A1" in regression and "altitude_down_km" in regression["A1"]:
+        down, up = regression["A1"]["altitude_down_km"], regression["A1"]["altitude_up_km"]
+        down_b = regression.get("B1", {}).get("altitude_down_km")
+        explanations.append(
+            f"Regression with team strength controlled (all seasons, from "
+            f"analysis_regression.py): home points are {down[0]:+.2f} per 1,000 m the visitor "
+            f"comes down (95% interval {down[1]:.2f} to {down[2]:.2f}"
+            + (f"; outdoor games {down_b[0]:+.2f}" if down_b else "") + "), while playing at "
+            f"altitude shows no clear association ({up[0]:+.2f}, {up[1]:.2f} to {up[2]:.2f}). "
+            "Both terms only vary in games with Colorado or Real Salt Lake, so they cannot "
+            "separate altitude from other traits of these two teams.")
+
+    sizes = [int(r["games"]) for _, r in at]
+    cis = [float(r["ppg_ci95"]) for _, r in at]
+    caveat = []
+    if sizes:
+        caveat.append(f"The groups at Colorado and Real Salt Lake have about "
+                      f"{round(sum(sizes) / len(sizes)):,} games each, so their intervals are "
+                      f"wide (about ±{max(cis):.2f}).")
+    caveat.append(CAVEAT)
+    return {"finding": finding, "explanations": explanations, "caveat": caveat}
+
+
+def altitude_markdown(card):
+    """Finding, then labelled possible explanations, then the caveat in grey."""
+    text = " ".join(card["finding"])
+    text += "\n\n**Possible explanations** (not tested by these numbers):\n"
+    text += "".join(f"\n- {e}" for e in card["explanations"])
+    text += "\n\n:gray[" + " ".join(card["caveat"]) + "]"
+    return text

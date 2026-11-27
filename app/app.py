@@ -10,6 +10,8 @@ in app/queries.py; under each chart a "Details: table and SQL" box holds the
 table and the exact query and parameters it ran. Colors and chart helpers are in
 app/style.py, the answer-card rules in app/insights.py.
 """
+from pathlib import Path
+
 import altair as alt
 import pandas as pd
 import streamlit as st
@@ -31,32 +33,43 @@ seasons = run_query(q.SEASONS)["season"].tolist()
 teams = run_query(q.TEAMS)
 team_names = teams["team_name"].tolist()
 team_ids = dict(zip(teams["team_name"], teams["team_id"]))
+ALL_TEAMS = "All teams"
 
 with st.sidebar:
     st.header("Filters")
     season_from, season_to = st.select_slider(
         "Seasons", options=seasons, value=(seasons[0], seasons[-1]),
         help="2020 and 2021 (COVID seasons) are not part of the data.")
-    team_choice = st.selectbox("Team", ["All teams"] + team_names)
-    st.caption("Team filter: the overview, travel, altitude and weather sections show the "
-               "games this team **hosted**. The team explorer shows its home and away games.")
+    team_choice = st.selectbox(
+        "Host team", [ALL_TEAMS] + team_names,
+        help="Limits the Overview, Travel, Time zones, Altitude and Weather tabs to the games "
+             "this team hosted.")
     st.divider()
-    st.caption("MLS regular season 2017–2025 without 2020–21. Data: American Soccer Analysis; "
-               "weather: Open-Meteo (ERA5, CC BY 4.0). Live queries with a read-only "
-               "database login.")
+    st.caption("MLS regular season 2017–2025 (no 2020–21). Data: American Soccer Analysis; "
+               "weather: Open-Meteo (ERA5, CC BY 4.0). Live queries, read-only login.")
 
-team_id = None if team_choice == "All teams" else team_ids[team_choice]
+team_id = None if team_choice == ALL_TEAMS else team_ids[team_choice]
 params = {"season_from": season_from, "season_to": season_to, "team": team_id}
+params_all = {**params, "team": None}          # same seasons, all teams
 season_text = f"{season_from}–{season_to}" if season_from != season_to else f"{season_from}"
 
 
-def scope(outdoor=False):
+def scope(outdoor=False, extra=None):
     """Small grey line under each tab heading: what the numbers cover."""
     parts = [f"Showing {season_text}",
              "all games" if team_id is None else f"games hosted by {team_choice}"]
     if outdoor:
         parts.append("outdoor stadiums only")
+    if extra:
+        parts.append(extra)
     return " · ".join(parts)
+
+
+@st.cache_data(show_spinner=False)
+def regression_results():
+    """Fixed results of scripts/analysis_regression.py (all seasons), not a live query."""
+    path = Path(__file__).resolve().parent.parent / "notes" / "regression_report.txt"
+    return ins.parse_regression(path.read_text()) if path.exists() else {}
 
 
 st.title("MLS Home Advantage")
@@ -72,54 +85,37 @@ selection_ppg = float(totals["ppg_exact"]) if has_games else None
 
 # ------------------------------------------------------------------ overview
 with tab_overview:
+    by_season = run_query(q.OVERVIEW_BY_SEASON, params)
+    st.subheader("How large is the home edge, and how has it changed?")
     st.caption(scope())
     if not has_games:
         no_games()
     else:
-        c = st.columns(7)
+        with st.container(border=True):
+            st.markdown(" ".join(ins.trend_sentences(
+                by_season, None if team_id is None else team_choice)))
+        first, last = by_season.iloc[0], by_season.iloc[-1]
+        gap_change = float(last["home_road_gap"]) - float(first["home_road_gap"])
+        c = st.columns(4)
         c[0].metric("Games", f"{int(totals['games']):,}")
-        c[1].metric("Home win", f"{totals['home_win_pct']:.1f}%")
-        c[2].metric("Draw", f"{totals['draw_pct']:.1f}%")
-        c[3].metric("Away win", f"{totals['away_win_pct']:.1f}%")
-        c[4].metric("Home PPG", f"{totals['home_ppg']:.2f}")
-        c[5].metric("Away PPG", f"{totals['away_ppg']:.2f}")
-        c[6].metric("Home goal diff.", f"{totals['goal_diff']:+.2f}")
-        st.caption(f"Home-road gap (home PPG − away PPG): **{totals['home_road_gap']:.2f}** points "
-                   "per game. PPG = points per game (3 win, 1 draw, 0 loss).")
-
-        by_season = run_query(q.OVERVIEW_BY_SEASON, params)
-        by_season["season_label"] = by_season["season"].astype(str)
-        long = by_season.melt(id_vars=["season_label", "games"], value_vars=["home_ppg", "away_ppg"],
-                              var_name="side", value_name="ppg")
-        long["side"] = long["side"].map({"home_ppg": "Home team", "away_ppg": "Away team"})
-        x = alt.X("season_label:O", title="Season", axis=alt.Axis(labelAngle=0))
-        lines = alt.Chart(long).mark_line(strokeWidth=2.5, point=alt.OverlayMarkDef(size=70)).encode(
-            x=x,
-            y=alt.Y("ppg:Q", title="Points per game", scale=alt.Scale(domain=[0, 2.5])),
-            color=alt.Color("side:N", title=None, scale=alt.Scale(domain=["Home team", "Away team"],
-                                                                  range=[sty.HOME, sty.AWAY])),
-            tooltip=[alt.Tooltip("season_label:O", title="Season"), alt.Tooltip("side:N", title=""),
-                     alt.Tooltip("ppg:Q", title="PPG", format=".2f"),
-                     alt.Tooltip("games:Q", title="Games", format=",")])
-        left, right = st.columns([3, 2])
-        with left:
-            sty.show_chart(lines.properties(title="Home and away points per game by season",
-                                            height=sty.CHART_HEIGHT))
-        with right:
-            win = alt.Chart(by_season).mark_bar(color=sty.HOME, size=28, cornerRadiusTopLeft=3,
-                                                cornerRadiusTopRight=3).encode(
-                x=x, y=alt.Y("home_win_pct:Q", title="Home win %", scale=alt.Scale(domain=[0, 100])),
-                tooltip=[alt.Tooltip("season_label:O", title="Season"),
-                         alt.Tooltip("home_win_pct:Q", title="Home win %", format=".1f"),
-                         alt.Tooltip("games:Q", title="Games", format=",")])
-            sty.show_chart(win.properties(title="Home win % by season", height=sty.CHART_HEIGHT))
-        st.caption("Seasons 2020 and 2021 are left out, so 2019 is followed directly by 2022.")
+        c[1].metric("Home PPG", f"{totals['home_ppg']:.2f}")
+        c[2].metric("Away PPG", f"{totals['away_ppg']:.2f}")
+        c[3].metric("Home-road gap", f"{totals['home_road_gap']:.2f}",
+                    delta=(f"{gap_change:+.2f} since {int(first['season'])}".replace("-", "−")
+                           if len(by_season) > 1 else None),
+                    delta_color="off", delta_arrow="down" if gap_change < 0 else "up",
+                    help="Home PPG minus away PPG. The change compares the first and the last "
+                         "season of the selection.")
+        st.caption("PPG = points per game (3 win, 1 draw, 0 loss). Away PPG: the visiting "
+                   "teams' points in the same games.")
+        sty.show_chart(sty.season_chart(by_season, "Home and away points per game by season"))
+        st.caption("The shaded band between the lines is the home-road gap.")
         table = by_season[["season", "games", "home_win_pct", "draw_pct", "away_win_pct", "home_ppg",
                            "away_ppg", "home_road_gap", "goal_diff", "home_ppg_change"]].rename(
             columns={"season": "Season", "games": "Games", "home_win_pct": "Home win %",
                      "draw_pct": "Draw %", "away_win_pct": "Away win %", "home_ppg": "Home PPG",
                      "away_ppg": "Away PPG", "home_road_gap": "Home-road gap",
-                     "goal_diff": "Goal diff.", "home_ppg_change": "Home PPG change"})
+                     "goal_diff": "Goal diff.", "home_ppg_change": "PPG change"})
         sty.details(table, [(q.OVERVIEW_TOTALS, params), (q.OVERVIEW_BY_SEASON, params)])
 
 # ------------------------------------------------------------------ travel
@@ -176,13 +172,44 @@ with tab_tz:
 
 # ------------------------------------------------------------------ altitude
 with tab_altitude:
-    altitude = run_query(q.ALTITUDE, params)
-    sty.answer_card("Is the home edge larger when the game is played at high altitude?",
-                    ins.compare_groups(altitude, "altitude_group", selection_ppg)
-                    if not altitude.empty else None, scope())
-    if altitude.empty:
+    st.subheader("Is the home edge larger when the game is played at high altitude?")
+    st.caption(f"Showing {season_text} · answer and team chart: all teams"
+               + ("" if team_id is None else
+                  f" · group chart: games hosted by {team_choice}"))
+    if not has_games:
         no_games()
     else:
+        gaps_all = run_query(q.TEAM_GAPS, params)
+        visits = run_query(q.ALTITUDE_VISITS, params_all)
+        league = run_query(q.OVERVIEW_TOTALS, params_all).iloc[0]
+        card = ins.altitude_card(gaps_all, visits, league, regression_results())
+        with st.container(border=True):
+            st.markdown(ins.altitude_markdown(card) if card else
+                        "Colorado or Real Salt Lake played no games in this season range.")
+
+        teams_rows = gaps_all[gaps_all["team_name"].isin(sty.ALTITUDE_TEAMS)][
+            ["team_name", "home_ppg", "away_ppg", "games", "home_road_gap"]].rename(
+            columns={"team_name": "name", "home_road_gap": "gap"})
+        league_row = pd.DataFrame({"name": ["League average"], "home_ppg": [league["home_ppg"]],
+                                   "away_ppg": [league["away_ppg"]],
+                                   "games": [int(league["games"])],
+                                   "gap": [league["home_road_gap"]]})
+        sty.show_chart(sty.home_away_dumbbell(
+            pd.concat([teams_rows, league_row], ignore_index=True),
+            "Home and away points per game: altitude teams and league"))
+        st.caption("Green: home points per game; coral: away points per game. Each team plays "
+                   "as many home as away games, so a team that is weaker overall has lower "
+                   "values on both sides.")
+        sty.details(gaps_all[gaps_all["team_name"].isin(sty.ALTITUDE_TEAMS)][
+            ["gap_rank", "team_name", "games", "home_ppg", "away_ppg", "home_road_gap", "all_ppg",
+             "away_rank", "home_elevation_m"]].rename(columns={
+                "gap_rank": "Rank", "team_name": "Team", "games": "Games", "home_ppg": "Home PPG",
+                "away_ppg": "Away PPG", "home_road_gap": "Gap", "all_ppg": "All PPG",
+                "away_rank": "Away rank", "home_elevation_m": "Elevation m"}),
+            [(q.TEAM_GAPS, params), (q.ALTITUDE_VISITS, params_all),
+             (q.OVERVIEW_TOTALS, params_all)])
+
+        altitude = run_query(q.ALTITUDE, params)
         sty.show_chart(sty.dot_interval_chart(
             altitude, "altitude_group", "Home points per game by altitude difference",
             reference=selection_ppg, y_title="Altitude difference"))
@@ -191,42 +218,6 @@ with tab_altitude:
                    "the away team's home stadium.")
         sty.details(sty.group_table(altitude, "altitude_group", "Altitude group"),
                     [(q.ALTITUDE, params)])
-
-    st.markdown("**Home-road gap per team.** Comparing each team's home PPG with its own away PPG "
-                "takes most of team strength out. (Season filter applies; team filter does not.)")
-    gaps = run_query(q.TEAM_GAPS, params)
-    if not gaps.empty:
-        gaps["group"] = gaps["team_name"].map(
-            lambda t: "Colorado and Real Salt Lake" if t in ("Colorado Rapids", "Real Salt Lake")
-            else "Other teams")
-        bars = alt.Chart(gaps).mark_bar(cornerRadiusTopRight=3, cornerRadiusBottomRight=3).encode(
-            y=alt.Y("team_name:N", sort=list(gaps["team_name"]), title=None,
-                    axis=alt.Axis(labelOverlap=False, labelLimit=220)),
-            x=alt.X("home_road_gap:Q", title="Home PPG − away PPG"),
-            color=alt.Color("group:N", title=None,
-                            scale=alt.Scale(domain=["Colorado and Real Salt Lake", "Other teams"],
-                                            range=[sty.HIGHLIGHT, sty.NEUTRAL])),
-            tooltip=[alt.Tooltip("gap_rank:Q", title="Rank"), alt.Tooltip("team_name:N", title="Team"),
-                     alt.Tooltip("games:Q", title="Games", format=","),
-                     alt.Tooltip("home_ppg:Q", title="Home PPG", format=".2f"),
-                     alt.Tooltip("away_ppg:Q", title="Away PPG", format=".2f"),
-                     alt.Tooltip("home_road_gap:Q", title="Gap", format=".2f"),
-                     alt.Tooltip("home_elevation_m:Q", title="Home elevation (m)", format=",.0f")])
-        layers = [bars]
-        if team_id is not None and team_choice in set(gaps["team_name"]):
-            sel = gaps[gaps["team_name"] == team_choice]
-            layers.append(alt.Chart(sel).mark_bar(fill=None, stroke=sty.TEXT, strokeWidth=2).encode(
-                y=alt.Y("team_name:N", sort=list(gaps["team_name"])), x="home_road_gap:Q"))
-        sty.show_chart(alt.layer(*layers).properties(
-            title="Home-road gap by team (largest first)", height=26 * len(gaps) + 40))
-        st.caption("Teams that joined recently (for example San Diego FC) have few games, so their "
-                   "gap is less reliable." + ("" if team_id is None else
-                                             f" Outlined: {team_choice}."))
-        sty.details(gaps[["gap_rank", "team_name", "games", "home_games", "home_ppg", "away_ppg",
-                          "home_road_gap", "home_elevation_m"]].rename(columns={
-            "gap_rank": "Rank", "team_name": "Team", "games": "Games", "home_games": "Home games",
-            "home_ppg": "Home PPG", "away_ppg": "Away PPG", "home_road_gap": "Home-road gap",
-            "home_elevation_m": "Elevation m"}), [(q.TEAM_GAPS, params)])
 
 # ------------------------------------------------------------------ weather (outdoor)
 with tab_weather:
@@ -258,62 +249,82 @@ with tab_weather:
                     [(q.WEATHER_TOTALS, params), (weather_sql, params)])
 
 # ------------------------------------------------------------------ team explorer
+NO_TEAM = "Choose a team"
+
 with tab_team:
-    st.caption(f"Showing {season_text} · home and away games")
-    if team_id is None:
-        st.info("Choose a team in the sidebar to see its home and away record and every game.")
-        gaps = run_query(q.TEAM_GAPS, params)
-        sty.show_table(gaps[["gap_rank", "team_name", "games", "home_games", "home_ppg", "away_ppg",
-                             "home_road_gap"]].rename(columns={
-            "gap_rank": "Rank", "team_name": "Team", "games": "Games", "home_games": "Home games",
-            "home_ppg": "Home PPG", "away_ppg": "Away PPG", "home_road_gap": "Home-road gap"}))
-        sty.details(None, [(q.TEAM_GAPS, params)], label="Details: SQL")
-    else:
-        per_season = run_query(q.TEAM_BY_SEASON, params)
-        if per_season.empty:
+    # Which team the explorer shows. Set before the selectbox is drawn (Streamlit does
+    # not allow changing a widget's state after it is created):
+    #   1. a new host team in the sidebar -> follow it
+    #   2. a new click on a dot in the scatter (previous run) -> that team
+    host_name = team_choice if team_id is not None else None
+    if st.session_state.get("_host_seen", "unset") != host_name:
+        st.session_state["explorer_team"] = host_name or NO_TEAM
+        st.session_state["_host_seen"] = host_name
+    try:
+        picked = st.session_state["team_scatter"]["selection"]["pick"][0]["team_name"]
+    except (KeyError, IndexError, TypeError):
+        picked = None
+    if picked != st.session_state.get("_pick_seen"):
+        st.session_state["_pick_seen"] = picked
+        if picked in team_ids:
+            st.session_state["explorer_team"] = picked
+
+    st.subheader("How does one team do at home and away?")
+    explorer_team = st.selectbox("Team", [NO_TEAM] + team_names, key="explorer_team")
+    st.caption(f"Showing {season_text} · home and away games · all teams in the chart below")
+    ex_id = team_ids.get(explorer_team)
+    ex_params = {**params, "team": ex_id}
+    gaps = run_query(q.TEAM_GAPS, params)
+
+    if ex_id is not None:
+        row = gaps[gaps["team_id"] == ex_id]
+        per_season = run_query(q.TEAM_BY_SEASON, ex_params)
+        if row.empty or per_season.empty:
             no_games()
         else:
-            agg = per_season.assign(pts=per_season["ppg"] * per_season["games"]) \
-                .groupby("venue")[["games", "pts"]].sum()
-            home_ppg = agg.loc["home", "pts"] / agg.loc["home", "games"] if "home" in agg.index else None
-            away_ppg = agg.loc["away", "pts"] / agg.loc["away", "games"] if "away" in agg.index else None
-            gaps = run_query(q.TEAM_GAPS, params)
-            rank_row = gaps[gaps["team_id"] == team_id]
-            c = st.columns(4)
-            c[0].metric("Home PPG", "–" if home_ppg is None else f"{home_ppg:.2f}")
-            c[1].metric("Away PPG", "–" if away_ppg is None else f"{away_ppg:.2f}")
-            c[2].metric("Home-road gap", "–" if home_ppg is None or away_ppg is None
-                        else f"{home_ppg - away_ppg:.2f}")
-            c[3].metric("Gap rank", "–" if rank_row.empty
-                        else f"{int(rank_row['gap_rank'].iloc[0])} of {len(gaps)}")
-
-            per_season["season_label"] = per_season["season"].astype(str)
-            per_season["side"] = per_season["venue"].map({"home": "Home games", "away": "Away games"})
-            chart = alt.Chart(per_season).mark_line(strokeWidth=2.5,
-                                                    point=alt.OverlayMarkDef(size=70)).encode(
-                x=alt.X("season_label:O", title="Season", axis=alt.Axis(labelAngle=0)),
-                y=alt.Y("ppg:Q", title="Points per game", scale=alt.Scale(domain=[0, 3])),
-                color=alt.Color("side:N", title=None,
-                                scale=alt.Scale(domain=["Home games", "Away games"],
-                                                range=[sty.HOME, sty.AWAY])),
-                tooltip=[alt.Tooltip("season_label:O", title="Season"), alt.Tooltip("side:N", title=""),
-                         alt.Tooltip("games:Q", title="Games"),
-                         alt.Tooltip("ppg:Q", title="PPG", format=".2f"),
-                         alt.Tooltip("goal_diff:Q", title="Goal diff.", format="+.2f")])
-            sty.show_chart(chart.properties(title=f"{team_choice}: points per game, home and away",
+            r = row.iloc[0]
+            c = st.columns(5)
+            c[0].metric("Games", f"{int(r['games']):,}")
+            c[1].metric("Home PPG", f"{r['home_ppg']:.2f}")
+            c[2].metric("Away PPG", f"{r['away_ppg']:.2f}")
+            c[3].metric("Home-road gap", f"{r['home_road_gap']:.2f}")
+            c[4].metric("Gap rank", f"{int(r['gap_rank'])} of {len(gaps)}")
+            wide = per_season.pivot_table(index="season", columns="venue", values="ppg").reset_index()
+            wide["games"] = per_season.groupby("season")["games"].sum().values
+            wide = wide.rename(columns={"home": "home_ppg", "away": "away_ppg"}).dropna()
+            sty.show_chart(sty.season_chart(wide, f"{explorer_team}: points per game by season",
+                                            home_label="Home games", away_label="Away games",
                                             height=300))
             sty.details(per_season[["season", "venue", "games", "ppg", "goal_diff"]].rename(columns={
                 "season": "Season", "venue": "Venue", "games": "Games", "ppg": "PPG",
-                "goal_diff": "Goal diff."}), [(q.TEAM_BY_SEASON, params), (q.TEAM_GAPS, params)])
+                "goal_diff": "Goal diff."}), [(q.TEAM_BY_SEASON, ex_params), (q.TEAM_GAPS, params)])
 
-            games = run_query(q.TEAM_GAMES, params)
-            st.markdown(f"**All {len(games)} games of {team_choice}, {season_text}** "
+            games = run_query(q.TEAM_GAMES, ex_params)
+            st.markdown(f"**All {len(games)} games of {explorer_team}, {season_text}** "
                         "(travel, time zones and altitude are the away team's trip; temperature "
                         "only for outdoor stadiums)")
-            sty.show_table(games.rename(columns={
-                "date_local": "Date (local)", "season": "Season", "venue": "Venue",
-                "opponent": "Opponent", "stadium": "Stadium", "score": "Score", "result": "Result",
-                "away_travel_km": "Away km", "away_time_zones": "Time zones",
-                "away_direction": "Direction", "away_altitude_diff_m": "Altitude diff. m",
-                "temp_c_outdoor": "Temp. °C"}), height=420)
-            sty.details(None, [(q.TEAM_GAMES, params)], label="Details: SQL")
+            # Season left out (the date has it) and short names, so the table fits
+            sty.show_table(games.drop(columns=["season"]).rename(columns={
+                "date_local": "Date", "venue": "Venue", "opponent": "Opponent",
+                "stadium": "Stadium", "score": "Score", "result": "Res.",
+                "away_travel_km": "Away km", "away_time_zones": "Zones",
+                "away_direction": "Direction", "away_altitude_diff_m": "Alt. m",
+                "temp_c_outdoor": "°C"}), height=420)
+            sty.details(None, [(q.TEAM_GAMES, ex_params)], label="Details: SQL")
+
+    if not gaps.empty:
+        sty.show_chart(sty.team_scatter(gaps, selected=explorer_team if ex_id else None),
+                       key="team_scatter", on_select="rerun", selection_mode="pick")
+        st.caption("Each dot is one team in the selected seasons. Dots further up and to the left "
+                   "have a larger home-road gap. Amber: Colorado and Real Salt Lake. Teams that "
+                   "joined recently (for example San Diego FC) have few games, so their position "
+                   "is less reliable.")
+        with st.expander("Ranking: home-road gap by team"):
+            sty.show_chart(sty.gap_ranking(gaps, selected=explorer_team if ex_id else None))
+        sty.details(gaps[["gap_rank", "team_name", "games", "home_games", "home_ppg", "away_ppg",
+                          "home_road_gap", "home_elevation_m"]].rename(columns={
+            "gap_rank": "Rank", "team_name": "Team", "games": "Games", "home_games": "Home games",
+            "home_ppg": "Home PPG", "away_ppg": "Away PPG", "home_road_gap": "Gap",
+            "home_elevation_m": "Elevation m"}), [(q.TEAM_GAPS, params)])
+    else:
+        no_games()

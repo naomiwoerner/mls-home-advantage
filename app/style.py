@@ -155,7 +155,7 @@ def dot_interval_chart(df, group_col, title, reference, y_title=None, shape_col=
 # ------------------------------------------------------------------ tables
 # Display names -> number format. Columns not listed are shown as they are.
 COUNT_COLUMNS = {"Games", "Home games", "Away games", "Outdoor games", "Rank", "Time zones",
-                 "Trips"}
+                 "Zones", "Trips", "Away rank"}
 
 
 def column_config(table):
@@ -211,3 +211,176 @@ def answer_card(question, lines, scope):
     if lines:
         with st.container(border=True):
             st.markdown(card_markdown(lines))
+
+
+# ------------------------------------------------------------------ season chart
+def season_chart(df, title, home_label="Home team", away_label="Away team", band=True,
+                 height=CHART_HEIGHT):
+    """Home and away PPG by season on a numeric year axis. The periods before and
+    after 2020-21 are separate line segments (no line from 2019 to 2022); the area
+    between home and away is shaded. df: season, home_ppg, away_ppg, games,
+    optional home_road_gap."""
+    data = df.copy()
+    data["period"] = data["season"].map(lambda s: "before" if s < 2020 else "after")
+    if "home_road_gap" not in data:
+        data["home_road_gap"] = data["home_ppg"] - data["away_ppg"]
+    seasons = [int(s) for s in data["season"]]
+    lo, hi = min(seasons), max(seasons)
+    x = alt.X("season:Q", title="Season",
+              scale=alt.Scale(domain=[lo - 0.4, hi + 0.4], nice=False, zero=False),
+              axis=alt.Axis(values=seasons, format="d", labelAngle=0, grid=False))
+    y_max = max(2.5, float(data[["home_ppg", "away_ppg"]].max().max()) + 0.2)
+    y_scale = alt.Scale(domain=[0, round(y_max, 1)], nice=False)
+    long = data.melt(id_vars=["season", "period", "games", "home_road_gap"],
+                     value_vars=["home_ppg", "away_ppg"], var_name="side", value_name="ppg")
+    long["side"] = long["side"].map({"home_ppg": home_label, "away_ppg": away_label})
+    color = alt.Color("side:N", title=None, scale=alt.Scale(domain=[home_label, away_label],
+                                                            range=[HOME, AWAY]))
+    tooltip = [alt.Tooltip("season:Q", title="Season", format="d"),
+               alt.Tooltip("side:N", title=""), alt.Tooltip("ppg:Q", title="PPG", format=".2f"),
+               alt.Tooltip("home_road_gap:Q", title="Home-road gap", format=".2f"),
+               alt.Tooltip("games:Q", title="Games", format=",")]
+    layers = []
+    if band:
+        layers.append(alt.Chart(data).mark_area(color=ACCENT, opacity=0.12).encode(
+            x=x, y=alt.Y("away_ppg:Q", scale=y_scale, title="Points per game"),
+            y2="home_ppg:Q", detail="period:N"))
+    layers.append(alt.Chart(long).mark_line(strokeWidth=2.5).encode(
+        x=x, y=alt.Y("ppg:Q", scale=y_scale, title="Points per game"), color=color,
+        detail="period:N"))
+    layers.append(alt.Chart(long).mark_point(filled=True, size=70, opacity=1).encode(
+        x=x, y="ppg:Q", color=color, tooltip=tooltip))
+    if lo < 2020 < hi:
+        gap_note = pd.DataFrame({"season": [2020.5], "label": ["2020–21 not included"]})
+        layers.append(alt.Chart(gap_note).mark_text(angle=270, baseline="middle", fontSize=11,
+                                                    color=REFERENCE).encode(
+            x="season:Q", y=alt.value(height / 2), text="label:N"))
+    return alt.layer(*layers).properties(title=title, height=height)
+
+
+# ------------------------------------------------------------------ home vs away per team
+ALTITUDE_TEAMS = ("Colorado Rapids", "Real Salt Lake")
+
+
+def team_scatter(gaps, selected=None, gap_lines=(0.4, 0.6, 0.8, 1.0)):
+    """One dot per team: x away PPG, y home PPG. Light diagonal guides for equal
+    home-road gaps; Colorado and Real Salt Lake in the highlight color, others grey,
+    the selected team outlined. Click selection 'pick' (field team_name)."""
+    data = gaps.copy()
+    data["group"] = data["team_name"].map(
+        lambda t: "Colorado and Real Salt Lake" if t in ALTITUDE_TEAMS else "Other teams")
+    data["label"] = data["team_name"].where(
+        data["team_name"].isin(ALTITUDE_TEAMS) | (data["team_name"] == selected), "")
+    x_lo, x_hi = float(data["away_ppg"].min()) - 0.1, float(data["away_ppg"].max()) + 0.1
+    y_lo, y_hi = float(data["home_ppg"].min()) - 0.1, float(data["home_ppg"].max()) + 0.1
+    xs = alt.Scale(domain=[x_lo, x_hi], nice=False, zero=False)
+    ys = alt.Scale(domain=[y_lo, y_hi], nice=False, zero=False)
+
+    guides, guide_labels = [], []
+    for g in gap_lines:
+        # segment of y = x + g inside the plot area
+        a, b = max(x_lo, y_lo - g), min(x_hi, y_hi - g)
+        if a >= b:
+            continue
+        guides += [{"g": g, "away_ppg": a, "home_ppg": a + g}, {"g": g, "away_ppg": b, "home_ppg": b + g}]
+        guide_labels.append({"g": g, "away_ppg": b, "home_ppg": b + g, "label": f"gap {g:.1f}"})
+    layers = []
+    if guides:
+        layers.append(alt.Chart(pd.DataFrame(guides)).mark_line(
+            color=GRID, strokeWidth=1.5, strokeDash=[4, 3]).encode(
+            x=alt.X("away_ppg:Q", scale=xs, title="Away points per game",
+                    axis=alt.Axis(format=".1f", tickCount=8)),
+            y=alt.Y("home_ppg:Q", scale=ys, title="Home points per game",
+                    axis=alt.Axis(format=".1f", tickCount=6)), detail="g:N"))
+        layers.append(alt.Chart(pd.DataFrame(guide_labels)).mark_text(
+            align="right", baseline="bottom", dx=-4, dy=-2, fontSize=11, color=NEUTRAL).encode(
+            x="away_ppg:Q", y="home_ppg:Q", text="label:N"))
+    pick = alt.selection_point(name="pick", fields=["team_name"], on="click")
+    tooltip = [alt.Tooltip("team_name:N", title="Team"),
+               alt.Tooltip("games:Q", title="Games", format=","),
+               alt.Tooltip("home_ppg:Q", title="Home PPG", format=".2f"),
+               alt.Tooltip("away_ppg:Q", title="Away PPG", format=".2f"),
+               alt.Tooltip("home_road_gap:Q", title="Gap", format=".2f"),
+               alt.Tooltip("gap_rank:Q", title="Gap rank")]
+    layers.append(alt.Chart(data).mark_point(filled=True, size=130, opacity=0.95).encode(
+        x=alt.X("away_ppg:Q", scale=xs, title="Away points per game"),
+        y=alt.Y("home_ppg:Q", scale=ys, title="Home points per game"),
+        color=alt.Color("group:N", title=None,
+                        scale=alt.Scale(domain=["Colorado and Real Salt Lake", "Other teams"],
+                                        range=[HIGHLIGHT, NEUTRAL])),
+        tooltip=tooltip).add_params(pick))
+    if selected is not None and selected in set(data["team_name"]):
+        layers.append(alt.Chart(data[data["team_name"] == selected]).mark_point(
+            filled=False, size=420, strokeWidth=2.5, color=TEXT).encode(
+            x="away_ppg:Q", y="home_ppg:Q"))
+    layers.append(alt.Chart(data[data["label"] != ""]).mark_text(
+        align="left", dx=9, fontSize=12, color=TEXT).encode(
+        x="away_ppg:Q", y="home_ppg:Q", text="label:N"))
+    return alt.layer(*layers).properties(
+        title=alt.TitleParams("Home vs away points per game by team",
+                              subtitle="Click a dot to open that team. Dashed lines: equal "
+                                       "home-road gaps."),
+        height=420)
+
+
+def gap_ranking(gaps, selected=None):
+    """Home-road gap per team, largest first, with value labels."""
+    data = gaps.copy()
+    data["group"] = data["team_name"].map(
+        lambda t: "Colorado and Real Salt Lake" if t in ALTITUDE_TEAMS else "Other teams")
+    data["value"] = data["home_road_gap"].map(lambda v: f"{v:.2f}")
+    order = list(data["team_name"])
+    y = alt.Y("team_name:N", sort=order, title=None,
+              axis=alt.Axis(labelOverlap=False, labelLimit=220, ticks=False))
+    x = alt.X("home_road_gap:Q", title="Home PPG − away PPG")
+    bars = alt.Chart(data).mark_bar(cornerRadiusTopRight=2, cornerRadiusBottomRight=2).encode(
+        y=y, x=x,
+        color=alt.Color("group:N", title=None,
+                        scale=alt.Scale(domain=["Colorado and Real Salt Lake", "Other teams"],
+                                        range=[HIGHLIGHT, NEUTRAL])),
+        stroke=alt.condition(alt.datum.team_name == (selected or ""), alt.value(TEXT),
+                             alt.value(None)),
+        strokeWidth=alt.value(2),
+        tooltip=[alt.Tooltip("gap_rank:Q", title="Rank"), alt.Tooltip("team_name:N", title="Team"),
+                 alt.Tooltip("games:Q", title="Games", format=","),
+                 alt.Tooltip("home_ppg:Q", title="Home PPG", format=".2f"),
+                 alt.Tooltip("away_ppg:Q", title="Away PPG", format=".2f"),
+                 alt.Tooltip("home_road_gap:Q", title="Gap", format=".2f")])
+    # value labels outside the bar end: right of positive bars, left of negative ones
+    pos = alt.Chart(data).transform_filter("datum.home_road_gap >= 0").mark_text(
+        fontSize=11, align="left", dx=4).encode(y=y, x=x, text="value:N")
+    neg = alt.Chart(data).transform_filter("datum.home_road_gap < 0").mark_text(
+        fontSize=11, align="right", dx=-4).encode(y=y, x=x, text="value:N")
+    return alt.layer(bars, pos, neg).properties(
+        title="Home-road gap by team (largest first)", height=alt.Step(22))
+
+
+def home_away_dumbbell(rows, title):
+    """Home and away PPG for a few rows (teams, league average), joined by a line;
+    the gap as a label at the right. rows: name, home_ppg, away_ppg, games, gap (the
+    gap from the query, not recomputed from the rounded PPG values)."""
+    data = rows.copy()
+    data["gap_label"] = data["gap"].map(lambda v: f"gap {v:.2f}")
+    order = list(data["name"])
+    long = data.melt(id_vars=["name", "games", "gap"], value_vars=["home_ppg", "away_ppg"],
+                     var_name="side", value_name="ppg")
+    long["side"] = long["side"].map({"home_ppg": "Home", "away_ppg": "Away"})
+    x_hi = max(2.5, float(data["home_ppg"].max()) + 0.1)
+    xs = alt.Scale(domain=[0, x_hi], nice=False)
+    y = alt.Y("name:N", sort=order, title=None, axis=alt.Axis(labelLimit=220, ticks=False))
+    rule = alt.Chart(data).mark_rule(color=NEUTRAL, strokeWidth=2).encode(
+        y=y, x=alt.X("away_ppg:Q", scale=xs, title="Points per game",
+                     axis=alt.Axis(format=".1f", tickCount=6)), x2="home_ppg:Q")
+    dots = alt.Chart(long).mark_point(filled=True, size=150, opacity=1).encode(
+        y=y, x=alt.X("ppg:Q", scale=xs),
+        color=alt.Color("side:N", title=None, scale=alt.Scale(domain=["Home", "Away"],
+                                                              range=[HOME, AWAY])),
+        tooltip=[alt.Tooltip("name:N", title=""), alt.Tooltip("side:N", title=""),
+                 alt.Tooltip("ppg:Q", title="PPG", format=".2f"),
+                 alt.Tooltip("games:Q", title="Games", format=","),
+                 alt.Tooltip("gap:Q", title="Gap", format=".2f")])
+    labels = alt.Chart(data).mark_text(align="left", dx=12).encode(
+        y=y, x=alt.datum(x_hi), text="gap_label:N")
+    return alt.layer(rule, dots, labels).properties(
+        title=title, height=alt.Step(ROW_HEIGHT),
+        padding={"left": 5, "top": 5, "right": 90, "bottom": 5})
