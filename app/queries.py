@@ -14,6 +14,10 @@ Shared measures per group:
     games, home_win_pct, draw_pct, away_win_pct,
     home_ppg (3 win / 1 draw / 0 loss), ppg_ci95 (+/- half-width of an
     approximate 95% interval for home_ppg), goal_diff (home minus away goals).
+    ppg_exact and ci_exact are the same two values unrounded. The app shows the
+    rounded ones and uses the unrounded ones only to decide whether an interval
+    lies above or below the average (app/insights.py), so rounding cannot flip
+    a borderline group.
 """
 
 # Games that pass the sidebar filters. Used as the first CTE of each query.
@@ -32,7 +36,9 @@ MEASURES = """
        ROUND(100.0 * AVG((result = 'away win')::int), 1)               AS away_win_pct,
        ROUND(AVG(home_points), 2)                                      AS home_ppg,
        ROUND(COALESCE(1.96 * STDDEV_SAMP(home_points) / SQRT(COUNT(*)), 0)::numeric, 2) AS ppg_ci95,
-       ROUND(AVG(goal_diff), 2)                                        AS goal_diff"""
+       ROUND(AVG(goal_diff), 2)                                        AS goal_diff,
+       AVG(home_points)::float8                                        AS ppg_exact,
+       COALESCE(1.96 * STDDEV_SAMP(home_points) / SQRT(COUNT(*)), 0)::float8 AS ci_exact"""
 
 # --------------------------------------------------------------- lookups
 SEASONS = "SELECT DISTINCT season FROM game ORDER BY season"
@@ -58,7 +64,9 @@ WITH {FILTERED},
 per_season AS (
     SELECT season,
            {MEASURES.strip()},
-           ROUND(AVG(CASE home_points WHEN 0 THEN 3 WHEN 1 THEN 1 ELSE 0 END), 2) AS away_ppg
+           ROUND(AVG(CASE home_points WHEN 0 THEN 3 WHEN 1 THEN 1 ELSE 0 END), 2) AS away_ppg,
+           ROUND(AVG(home_points) - AVG(CASE home_points WHEN 0 THEN 3 WHEN 1 THEN 1 ELSE 0 END), 2)
+                                                                       AS home_road_gap
     FROM filtered
     GROUP BY season
 )
@@ -117,6 +125,7 @@ team_games AS (
 per_team AS (
     SELECT team_id,
            COUNT(*) FILTER (WHERE venue = 'home')      AS home_games,
+           COUNT(*) FILTER (WHERE venue = 'away')      AS away_games,
            AVG(points) FILTER (WHERE venue = 'home')   AS home_ppg,
            AVG(points) FILTER (WHERE venue = 'away')   AS away_ppg
     FROM team_games
@@ -126,6 +135,7 @@ SELECT RANK() OVER (ORDER BY p.home_ppg - p.away_ppg DESC)       AS gap_rank,
        t.team_id,
        t.team_name,
        p.home_games,
+       p.home_games + p.away_games                               AS games,
        ROUND(p.home_ppg, 2)                                      AS home_ppg,
        ROUND(p.away_ppg, 2)                                      AS away_ppg,
        ROUND(p.home_ppg - p.away_ppg, 2)                         AS home_road_gap,
@@ -135,7 +145,7 @@ JOIN team t ON t.team_id = p.team_id
 LEFT JOIN team_home_base b ON b.team_id = p.team_id
                           AND b.season BETWEEN %(season_from)s AND %(season_to)s
 LEFT JOIN stadium s ON s.stadium_id = b.base_stadium_id
-GROUP BY t.team_id, t.team_name, p.home_games, p.home_ppg, p.away_ppg
+GROUP BY t.team_id, t.team_name, p.home_games, p.away_games, p.home_ppg, p.away_ppg
 ORDER BY gap_rank, t.team_name"""
 
 # --------------------------------------------------------------- weather (outdoor only)
@@ -177,7 +187,9 @@ SELECT COUNT(*) FILTER (WHERE outdoor)                        AS outdoor_games,
        COUNT(*) FILTER (WHERE NOT outdoor)                    AS roofed_games,
        ROUND(AVG(temperature_c) FILTER (WHERE outdoor)::numeric, 1)   AS avg_temp_c,
        ROUND(AVG(wind_kmh) FILTER (WHERE outdoor)::numeric, 1)        AS avg_wind_kmh,
-       COUNT(*) FILTER (WHERE outdoor AND precipitation_mm > 0) AS wet_games
+       COUNT(*) FILTER (WHERE outdoor AND precipitation_mm > 0) AS wet_games,
+       ROUND(AVG(home_points) FILTER (WHERE outdoor), 2)      AS outdoor_home_ppg,
+       (AVG(home_points) FILTER (WHERE outdoor))::float8      AS outdoor_ppg_exact
 FROM filtered"""
 
 # --------------------------------------------------------------- team explorer

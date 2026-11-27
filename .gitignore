@@ -19,3 +19,6 @@ data/raw/weather_hourly.csv
 .DS_Store
 .vscode/
 Icon?
+
+# Streamlit secrets (the read-only login can live here instead of .env)
+.streamlit/secrets.toml

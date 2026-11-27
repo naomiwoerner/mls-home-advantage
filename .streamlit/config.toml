@@ -1,0 +1,9 @@
+# Streamlit theme for the MLS Home Advantage app. Same palette as app/style.py.
+# Text contrast: #22252A on #FAFAF7 is 14.7:1, on #F0F1EC 13.5:1; the accent
+# #1F6F4A on #FAFAF7 is 5.9:1 (white text on the accent 6.1:1).
+[theme]
+base = "light"
+primaryColor = "#1F6F4A"
+backgroundColor = "#FAFAF7"
+secondaryBackgroundColor = "#F0F1EC"
+textColor = "#22252A"
