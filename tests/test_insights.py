@@ -273,8 +273,9 @@ def stadium_rows(*rows):
 
 def test_enough_games():
     assert list(ins.enough_games(pd.Series([119, 30, 17]))) == [True, True, False]
-    # one season: nobody reaches MIN_GAMES, so every row counts
-    assert list(ins.enough_games(pd.Series([17, 17, 15]))) == [True, True, True]
+    # one season: nobody reaches MIN_GAMES, so the bar is half of the most (8.5)
+    assert list(ins.enough_games(pd.Series([17, 17, 15, 1]))) == [True, True, True, False]
+    assert list(ins.enough_games(pd.Series([34, 17]))) == [True, False]   # 2024-2025
 
 
 def test_map_sentences():
@@ -287,7 +288,7 @@ def test_map_sentences():
                         "(Team B) 0.95; C Stadium (Team C) 0.70."), lines
     assert lines[1] == ("Smallest: F Field (Team F) \u22120.05; E Park (Team E) 0.40; D Arena "
                         "(Team D) 0.50."), lines
-    assert lines[2] == "1 stadium with fewer than 30 games is grey and not compared.", lines
+    assert lines[2] == "1 stadium with too few games is grey and not compared.", lines
     assert lines[-1] == "Travel distance itself is compared in the Travel tab.", lines
     assert not any("Tiny" in line for line in lines)
     # few stadiums: at most half on each side, so no stadium is in both lists

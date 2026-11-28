@@ -663,7 +663,7 @@ def map_legend_html(edges, max_games, team=None):
             f'border:1px solid {REFERENCE}"></span>{num(edges[i])} to {num(edges[i + 1])}</span>'
             for i in range(4)),
         f'<span style="{item}"><span style="display:inline-block;width:12px;height:12px;'
-        f'border-radius:50%;background:{NEUTRAL}"></span>fewer than {MIN_GAMES} games '
+        f'border-radius:50%;background:{NEUTRAL}"></span>too few games '
         '(gap not compared)</span>',
         f'<span style="{item}">{circles}</span>',
     ]

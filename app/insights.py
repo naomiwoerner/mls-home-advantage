@@ -426,11 +426,14 @@ def altitude_detail_markdown(card):
 
 # ------------------------------------------------------------------ map and findings
 def enough_games(games):
-    """Boolean Series: at least MIN_GAMES games, or every row if none reaches
-    MIN_GAMES (a one-season selection, where every team has about 17 home games).
-    Same rule as the gap ranking (TEAM_GAPS.ranked)."""
+    """Boolean Series: at least MIN_GAMES games; if no row reaches MIN_GAMES (a
+    one-season selection, where every team has about 17 home games), at least half the
+    games of the row with the most. Same rule as the gap ranking (TEAM_GAPS.ranked)."""
     games = games.astype(int)
-    return games >= MIN_GAMES if (games >= MIN_GAMES).any() else games >= 0
+    if games.empty:
+        return games >= 0
+    top = int(games.max())
+    return games >= (MIN_GAMES if top >= MIN_GAMES else top / 2)
 
 
 def map_sentences(stadiums, n=3):
@@ -452,9 +455,8 @@ def map_sentences(stadiums, n=3):
              f"Smallest: " + "; ".join(item(r) for _, r in ok.tail(k).iloc[::-1].iterrows()) + "."]
     left_out = len(stadiums) - len(ok)
     if left_out:
-        lines.append(f"{left_out} stadium{'s' if left_out > 1 else ''} with fewer than "
-                     f"{MIN_GAMES} games {'are' if left_out > 1 else 'is'} grey and not "
-                     "compared.")
+        lines.append(f"{left_out} stadium{'s' if left_out > 1 else ''} with too few games "
+                     f"{'are' if left_out > 1 else 'is'} grey and not compared.")
     return lines + ["Travel distance itself is compared in the Travel tab."]
 
 

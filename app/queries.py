@@ -129,8 +129,9 @@ ORDER BY 1"""
 # the point is to compare all teams). Like q2_altitude_teams in sql/queries.sql.
 # Ranks count only teams with at least MIN_GAMES home games (ranked = true); teams
 # with fewer (e.g. San Diego FC, 17 home games in 2025) get no rank and sort last.
-# In a one-season selection every team has about 17 home games, so then no team
-# reaches MIN_GAMES and all teams are ranked.
+# If no team reaches MIN_GAMES (a one-season selection: every team has about 17
+# home games), the bar is half the home games of the team with the most, so all
+# regular teams are ranked. Same rule as insights.enough_games (map).
 TEAM_GAPS = f"""
 WITH seasons AS (
     SELECT * FROM game_analysis
@@ -153,7 +154,8 @@ per_team AS (
 ),
 flagged AS (
     SELECT *,
-           home_games >= {MIN_GAMES} OR MAX(home_games) OVER () < {MIN_GAMES} AS ranked
+           home_games >= CASE WHEN MAX(home_games) OVER () >= {MIN_GAMES} THEN {MIN_GAMES}
+                              ELSE MAX(home_games) OVER () / 2.0 END     AS ranked
     FROM per_team
 )
 SELECT CASE WHEN p.ranked THEN RANK() OVER (PARTITION BY p.ranked
