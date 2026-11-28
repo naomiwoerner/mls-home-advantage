@@ -48,6 +48,17 @@ SELECT team_id, team_name
 FROM team
 ORDER BY team_name"""
 
+# Seasons in which the host team (%(team)s, required) has home games within the
+# selected range, for the selection banner and the scope lines (Austin FC with
+# 2017-2025 selected: 2022-2025). Reads the game table only.
+HOST_SEASONS = """
+SELECT MIN(season)  AS first_season,
+       MAX(season)  AS last_season,
+       COUNT(*)     AS home_games
+FROM game
+WHERE home_team_id = %(team)s
+  AND season BETWEEN %(season_from)s AND %(season_to)s"""
+
 # --------------------------------------------------------------- overview
 OVERVIEW_TOTALS = f"""
 WITH {FILTERED}

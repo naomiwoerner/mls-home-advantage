@@ -210,8 +210,9 @@ def test_rain_finding():
 def test_altitude_finding():
     card = ins.altitude_card(*altitude_inputs())
     text = ins.altitude_finding(card)
-    assert text.startswith("Colorado has the largest home-road gap (0.97, rank 1 of 3); its home "
-                           "PPG (1.61) is below the league home average (1.72)"), text
+    assert text == ("Colorado has the largest home-road gap (0.97, rank 1 of 3); home results at "
+                    "Colorado and at Real Salt Lake against visitors from low altitude are not "
+                    "clearly different from the average (1.65 and 1.85, 110 games each)."), text
     assert ". " not in text and text.endswith("."), text    # one sentence
     assert ins.altitude_finding(None) is None
 

@@ -402,27 +402,38 @@ def gap_color(gap, lo, hi):
     return [round(a[i] + (b[i] - a[i]) * t) for i in range(3)] + [230]
 
 
+TIP_FIELDS = ["title", "line1", "line2", "line3"]
+
+
+def map_radius(games):
+    """Circle radius in pixels for a stadium with this many games (map and legend)."""
+    return 3 + float(games) ** 0.5 * 1.3
+
+
 def stadium_map(stadiums, trips=None, team=None):
     """pydeck map: stadiums sized by games and colored by the home team's gap at that
     stadium (grey for fewer than MIN_GAMES games); optional away-trip arcs of one team.
     Returns (deck, (lo, hi)) with the gap range used for the color scale.
-    Basemap: Carto 'light' tiles, which need no API key."""
+    Basemap: Carto 'light' tiles, which need no API key.
+    Tooltips: Streamlit inserts field values as plain text, so the HTML is in the
+    template and every layer has the same plain-text fields (TIP_FIELDS)."""
     import pydeck as pdk
 
     data = stadiums.copy()
-    data["few"] = data["games"] < MIN_GAMES
+    data["few"] = (data["games"] < MIN_GAMES) | data["gap"].isna()
     big = data[~data["few"]]
     lo, hi = (float(big["gap"].min()), float(big["gap"].max())) if not big.empty else (0.0, 1.0)
-    data["color"] = data.apply(lambda r: _rgb(NEUTRAL, 200) if r["few"] or pd.isna(r["gap"])
+    data["color"] = data.apply(lambda r: _rgb(NEUTRAL, 200) if r["few"]
                                else gap_color(float(r["gap"]), lo, hi), axis=1)
-    data["radius"] = 3 + data["games"].astype(float) ** 0.5 * 1.3
-    data["tip"] = data.apply(
-        lambda r: f"<b>{r['stadium']}</b>, {r['city']}<br/>Home team: {r['home_team']}<br/>"
-                  f"Games: {int(r['games']):,}<br/>Home PPG: {r['home_ppg']:.2f}<br/>"
-                  + ("Few games: gap not compared" if r["few"] or pd.isna(r["gap"]) else
-                     f"Home-road gap: {r['gap']:.2f}"), axis=1)
+    data["radius"] = data["games"].map(map_radius)
+    data["title"] = data["stadium"] + ", " + data["city"]
+    data["line1"] = "Home team: " + data["home_team"]
+    data["line2"] = data.apply(lambda r: f"Games: {int(r['games']):,} · home PPG "
+                                         f"{r['home_ppg']:.2f}", axis=1)
+    data["line3"] = data.apply(lambda r: "Few games: gap not compared" if r["few"]
+                               else f"Home-road gap at this stadium: {r['gap']:.2f}", axis=1)
     layers = [pdk.Layer(
-        "ScatterplotLayer", data=data[["longitude", "latitude", "radius", "color", "tip"]],
+        "ScatterplotLayer", data=data[["longitude", "latitude", "radius", "color"] + TIP_FIELDS],
         get_position=["longitude", "latitude"], get_radius="radius", radius_units="'pixels'",
         get_fill_color="color", get_line_color=_rgb(TEXT, 160), line_width_min_pixels=1,
         stroked=True, pickable=True)]
@@ -430,21 +441,25 @@ def stadium_map(stadiums, trips=None, team=None):
     if trips is not None and not trips.empty:
         arcs = trips.copy()
         arcs["width"] = 1 + arcs["trips"].astype(float) * 0.7
-        arcs["tip"] = arcs.apply(
-            lambda r: f"<b>{team} at {r['destination']}</b>, {r['destination_city']}<br/>"
-                      f"Trips: {int(r['trips'])}<br/>Average distance: {r['avg_km']:,.0f} km<br/>"
-                      f"Away PPG there: {r['away_ppg']:.2f}<br/>From: {r['origin']}", axis=1)
+        arcs["title"] = f"{team} at " + arcs["destination"]
+        arcs["line1"] = arcs.apply(lambda r: f"{r['destination_city']} · {int(r['trips'])} "
+                                             f"trip{'s' if r['trips'] != 1 else ''}", axis=1)
+        arcs["line2"] = arcs["avg_km"].map(lambda v: f"Average distance: {v:,.0f} km")
+        arcs["line3"] = arcs["away_ppg"].map(lambda v: f"Away PPG there: {v:.2f}")
         layers.append(pdk.Layer(
-            "ArcLayer", data=arcs[["origin_lon", "origin_lat", "dest_lon", "dest_lat", "width",
-                                   "tip"]],
+            "ArcLayer", data=arcs[["origin_lon", "origin_lat", "dest_lon", "dest_lat", "width"]
+                                  + TIP_FIELDS],
             get_source_position=["origin_lon", "origin_lat"],
             get_target_position=["dest_lon", "dest_lat"],
             get_source_color=_rgb(AWAY, 220), get_target_color=_rgb(AWAY, 220),
             get_width="width", width_units="'pixels'", great_circle=False, pickable=True))
-        bases = arcs.drop_duplicates(["origin_lon", "origin_lat"]).assign(
-            tip=lambda d: f"<b>{team}</b> home base: " + d["origin"])
+        bases = arcs.drop_duplicates(["origin_lon", "origin_lat"]).copy()
+        bases["title"] = f"{team} home base"
+        bases["line1"] = bases["origin"]
+        bases["line2"] = "Trips start here (home base that season)"
+        bases["line3"] = ""
         layers.append(pdk.Layer(
-            "ScatterplotLayer", data=bases[["origin_lon", "origin_lat", "tip"]],
+            "ScatterplotLayer", data=bases[["origin_lon", "origin_lat"] + TIP_FIELDS],
             get_position=["origin_lon", "origin_lat"], get_radius=9, radius_units="'pixels'",
             get_fill_color=_rgb(HIGHLIGHT), get_line_color=_rgb(TEXT), line_width_min_pixels=2,
             stroked=True, pickable=True))
@@ -452,6 +467,43 @@ def stadium_map(stadiums, trips=None, team=None):
     deck = pdk.Deck(
         layers=layers, map_provider="carto", map_style="light",
         initial_view_state=pdk.ViewState(latitude=39.5, longitude=-95.5, zoom=3.15),
-        tooltip={"html": "{tip}", "style": {"backgroundColor": "white", "color": TEXT,
-                                            "fontSize": "13px"}})
+        tooltip={"html": "<b>{title}</b><br/>{line1}<br/>{line2}<br/>{line3}",
+                 "style": {"backgroundColor": "white", "color": TEXT, "fontFamily": FONT,
+                           "fontSize": "13px", "lineHeight": "1.4", "padding": "8px 10px",
+                           "borderRadius": "6px", "maxWidth": "280px",
+                           "boxShadow": "0 1px 4px rgba(0,0,0,0.18)"}})
     return deck, (lo, hi)
+
+
+def map_legend_html(lo, hi, max_games, team=None):
+    """Compact legend above the map: gap gradient, grey 'few games' dot, three circle
+    sizes (same formula as the map) and, with arcs, the trip line and home base dot."""
+    sizes = [g for g in (10, 50, 100, 150) if g <= max(max_games, 10)]
+    sizes = sorted({sizes[0], sizes[len(sizes) // 2], sizes[-1]})
+    circles = "".join(
+        f'<span style="display:inline-flex;align-items:center;gap:4px;margin-right:8px">'
+        f'<span style="display:inline-block;width:{2 * map_radius(g):.0f}px;'
+        f'height:{2 * map_radius(g):.0f}px;border-radius:50%;background:{BACKGROUND_2};'
+        f'border:1px solid {REFERENCE}"></span>{g} games</span>' for g in sizes)
+    item = 'display:inline-flex;align-items:center;gap:6px;margin-right:18px'
+    parts = [
+        f'<span style="{item}">Gap at the stadium <span>{lo:.2f}</span>'
+        f'<span style="display:inline-block;width:90px;height:10px;border-radius:3px;'
+        f'background:linear-gradient(90deg,{GAP_LIGHT},{ACCENT})"></span>'
+        f'<span>{hi:.2f}</span></span>',
+        f'<span style="{item}"><span style="display:inline-block;width:12px;height:12px;'
+        f'border-radius:50%;background:{NEUTRAL}"></span>fewer than {MIN_GAMES} games '
+        '(gap not compared)</span>',
+        f'<span style="{item}">{circles}</span>',
+    ]
+    if team:
+        parts += [
+            f'<span style="{item}"><span style="display:inline-block;width:26px;height:4px;'
+            f'border-radius:2px;background:{AWAY}"></span>away trips of {team}</span>',
+            f'<span style="{item}"><span style="display:inline-block;width:12px;height:12px;'
+            f'border-radius:50%;background:{HIGHLIGHT};border:2px solid {TEXT}"></span>'
+            f'{team} home base</span>',
+        ]
+    return (f'<div style="font-family:{FONT};font-size:13px;color:{TEXT};display:flex;'
+            f'flex-wrap:wrap;align-items:center;row-gap:6px;margin:2px 0 6px 0">'
+            + "".join(parts) + "</div>")

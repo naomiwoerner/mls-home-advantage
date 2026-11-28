@@ -35,13 +35,19 @@ team_names = teams["team_name"].tolist()
 team_ids = dict(zip(teams["team_name"], teams["team_id"]))
 ALL_TEAMS = "All teams"
 
+
+def show_all_teams():
+    """Banner button callback: reset the host team (runs before the sidebar is drawn)."""
+    st.session_state["host_team"] = ALL_TEAMS
+
+
 with st.sidebar:
     st.header("Filters")
     season_from, season_to = st.select_slider(
         "Seasons", options=seasons, value=(seasons[0], seasons[-1]),
         help="2020 and 2021 (COVID seasons) are not part of the data.")
     team_choice = st.selectbox(
-        "Host team", [ALL_TEAMS] + team_names,
+        "Host team", [ALL_TEAMS] + team_names, key="host_team",
         help="Limits the Overview, Travel, Time zones, Altitude and Weather tabs to the games "
              "this team hosted.")
     st.divider()
@@ -51,12 +57,27 @@ with st.sidebar:
 team_id = None if team_choice == ALL_TEAMS else team_ids[team_choice]
 params = {"season_from": season_from, "season_to": season_to, "team": team_id}
 params_all = {**params, "team": None}          # same seasons, all teams
-season_text = f"{season_from}–{season_to}" if season_from != season_to else f"{season_from}"
+
+
+def seasons_text(first, last):
+    return f"{first}–{last}" if first != last else f"{first}"
+
+
+season_text = seasons_text(season_from, season_to)
+# With a host team: the seasons in which it actually has home games in the range
+# (Austin FC with 2017-2025 selected: 2022-2025).
+host_games = 0
+host_season_text = season_text
+if team_id is not None:
+    hs = run_query(q.HOST_SEASONS, params).iloc[0]
+    host_games = int(hs["home_games"])
+    if host_games:
+        host_season_text = seasons_text(int(hs["first_season"]), int(hs["last_season"]))
 
 
 def scope(outdoor=False, extra=None):
     """Small grey line under each tab heading: what the numbers cover."""
-    parts = [f"Showing {season_text}",
+    parts = [f"Showing {season_text if team_id is None else host_season_text}",
              "all games" if team_id is None else f"games hosted by {team_choice}"]
     if outdoor:
         parts.append("outdoor stadiums only")
@@ -72,9 +93,27 @@ def regression_results():
     return ins.parse_regression(path.read_text()) if path.exists() else {}
 
 
+def chart_title(all_teams, host):
+    """Chart title: the all-teams wording, or with a host team the host wording with
+    {team} filled in."""
+    return all_teams if team_id is None else host.format(team=team_choice)
+
+
 st.title("MLS Home Advantage")
 st.markdown("How much of the home team's edge goes with the conditions the **away team** faces: "
             "travel distance, time zones, altitude and weather at kickoff?")
+
+# Selection banner, visible on every tab
+with st.container(border=True, key="selection_banner"):
+    left, right = st.columns([5, 1], vertical_alignment="center")
+    if team_id is None:
+        left.markdown(f"**All teams · {season_text}**")
+    else:
+        left.markdown(f"**Host team: {team_choice} · {host_season_text} · "
+                      f"{host_games:,} home games**" if host_games else
+                      f"**Host team: {team_choice} · no home games in {season_text}**")
+        right.button("Show all teams", on_click=show_all_teams, key="banner_reset",
+                     width="stretch")
 
 totals = run_query(q.OVERVIEW_TOTALS, params).iloc[0]
 has_games = bool(totals["games"])
@@ -218,7 +257,9 @@ with tab_overview:
                       else "Visitors' PPG: the points of the teams visiting "
                            f"{team_choice} in the same games."))
         sty.show_chart(sty.season_chart(
-            by_season, "Home and away points per game by season",
+            by_season, chart_title("Home and away points per game by season",
+                                   "{team}: home and visitors' points per game by season"),
+            home_label="Home team" if team_id is None else team_choice,
             away_label="Away team" if team_id is None else "Visitors", gap_label=gap_name))
         st.caption("The shaded band between the lines is "
                    + ("the home-road gap." if team_id is None else "home minus visitors."))
@@ -241,7 +282,9 @@ with tab_travel:
         no_games()
     else:
         sty.show_chart(sty.dot_interval_chart(
-            distance, "distance_band", "Home points per game by away travel distance",
+            distance, "distance_band",
+            chart_title("Home points per game by away travel distance",
+                        "{team}: home points per game by the visitors' travel distance"),
             reference=selection_ppg, y_title="Away team travel"))
         st.caption(sty.HOW_TO_READ + " Travel is the great-circle distance from the away team's "
                    "home stadium that season to the game stadium.")
@@ -259,7 +302,9 @@ with tab_tz:
         no_games()
     else:
         sty.show_chart(sty.dot_interval_chart(
-            tz, "group", "Home points per game by time zones crossed and direction",
+            tz, "group",
+            chart_title("Home points per game by time zones crossed and direction",
+                        "{team}: home points per game by time zones the visitors crossed"),
             reference=selection_ppg, y_title="Zones crossed · direction",
             labels=tz["group"], shape_col="travel_direction", dot_color=sty.REFERENCE))
         st.caption(sty.HOW_TO_READ + " Marker shape shows the direction: circle eastward (the "
@@ -313,7 +358,9 @@ with tab_altitude:
 
         altitude = run_query(q.ALTITUDE, params)
         sty.show_chart(sty.dot_interval_chart(
-            altitude, "altitude_group", "Home points per game by altitude difference",
+            altitude, "altitude_group",
+            chart_title("Home points per game by altitude difference",
+                        "{team}: home points per game by the visitors' altitude difference"),
             reference=selection_ppg, y_title="Altitude difference"))
         st.caption(sty.HOW_TO_READ + " Only Colorado (about 1,590 m) and Real Salt Lake (about "
                    "1,350 m) play high above sea level. Altitude difference = game stadium minus "
@@ -342,7 +389,9 @@ with tab_weather:
         st.segmented_control("Weather measure", list(q.WEATHER_BANDS), default="Temperature",
                              key="weather_measure", required=True)
         sty.show_chart(sty.dot_interval_chart(
-            weather, "band", f"Home points per game by {measure.lower()} at kickoff",
+            weather, "band",
+            chart_title(f"Home points per game by {measure.lower()} at kickoff",
+                        "{team}: home points per game by " + measure.lower() + " at kickoff"),
             reference=outdoor_ppg, y_title=measure, reference_label="Outdoor average"))
         st.caption(sty.HOW_TO_READ + " Here the dashed line is the average of all outdoor games "
                    "in the selection. Weather is the ERA5 grid estimate for the kickoff hour at "
@@ -354,26 +403,32 @@ with tab_weather:
 with tab_map:
     stadiums = run_query(q.MAP_STADIUMS, params)
     map_distance = run_query(q.TRAVEL_DISTANCE, params)
-    trip_text = ("" if explorer_id is None else f" · arcs: away trips of {explorer_name}")
     sty.answer_card("Where are the stadiums, and how far do teams travel?",
                     ins.map_sentences(map_distance, selection_ppg) if has_games else None,
-                    scope(extra=None) + trip_text)
+                    scope())
     if stadiums.empty:
         no_games()
     else:
         trips = (run_query(q.MAP_TRIPS, {**params, "team": explorer_id})
                  if explorer_id is not None else None)
+        show_trips = trips is not None and not trips.empty
+        # Title line: what the circles cover and whose arcs are shown
+        stadium_text = (f"all games {season_text}" if team_id is None else
+                        f"games hosted by {team_choice} {host_season_text}")
+        if show_trips:
+            source = "host team" if explorer_name == team_choice else "chosen in the Team explorer"
+            arc_text = f"away trips of {explorer_name} ({source})"
+        elif explorer_id is not None:
+            arc_text = f"{explorer_name} has no away games in {season_text}"
+        else:
+            arc_text = "choose a team in the Team explorer to see its away trips"
+        st.markdown(f"**Stadiums:** {stadium_text} · **Arcs:** {arc_text}")
         deck, (gap_lo, gap_hi) = sty.stadium_map(stadiums, trips, explorer_name)
+        st.html(sty.map_legend_html(gap_lo, gap_hi, int(stadiums["games"].max()),
+                                    explorer_name if show_trips else None))
         st.pydeck_chart(deck, height=560)
-        st.caption(
-            f"Circles: stadiums with games in the selection, sized by games. Color: the home "
-            f"team's home-road gap at that stadium (home PPG there minus the team's away PPG), "
-            f"light green {gap_lo:.2f} to dark green {gap_hi:.2f}; grey: fewer than "
-            f"{ins.MIN_GAMES} games, not colored by gap."
-            + (" Coral arcs: away trips from the team's home base that season (amber) to the "
-               "stadium used; wider = more trips."
-               if trips is not None and not trips.empty else
-               " Choose a team in the Team explorer (or a host team) to see its away trips."))
+        st.caption("Gap at the stadium: home PPG there minus the home team's away PPG in the "
+                   "selected seasons. Hover a circle or arc for details.")
         table = stadiums.drop(columns=["stadium_id", "latitude", "longitude"]).rename(columns={
             "stadium": "Stadium", "city": "City", "home_team": "Home team", "games": "Games",
             "home_ppg": "Home PPG", "team_away_ppg": "Team away PPG", "gap": "Gap"})
@@ -381,7 +436,7 @@ with tab_map:
         if trips is not None:
             queries.append((q.MAP_TRIPS, {**params, "team": explorer_id}))
         sty.details(table, queries)
-        if trips is not None and not trips.empty:
+        if show_trips:
             sty.details(trips[["destination", "destination_city", "trips", "avg_km", "away_ppg",
                                "origin"]].rename(columns={
                 "destination": "Destination", "destination_city": "City", "trips": "Trips",

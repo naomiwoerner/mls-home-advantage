@@ -22,6 +22,7 @@ COMBINATIONS = [
     ("host Colorado Rapids", (2017, 2025), "Colorado Rapids"),
     ("host Seattle Sounders FC", (2017, 2025), "Seattle Sounders FC"),
     ("San Diego FC 2017-2019", (2017, 2019), "San Diego FC"),
+    ("host Austin FC", (2017, 2025), "Austin FC"),
 ]
 WEATHER = ["Temperature", "Rain", "Wind"]
 
@@ -43,6 +44,16 @@ EXPECTED = {
     ("host Colorado Rapids", "Team explorer", "Home-road gap"): "0.97",
     ("host Colorado Rapids", "Team explorer", "Gap rank"): "1 of 30",
 }
+# Selection banner under the title (markdown, bold)
+BANNER = {
+    "all seasons, all teams": "**All teams · 2017–2025**",
+    "2024 only": "**All teams · 2024**",
+    "host Colorado Rapids": "**Host team: Colorado Rapids · 2017–2025 · 119 home games**",
+    "host Austin FC": "**Host team: Austin FC · 2022–2025 · 68 home games**",
+    "San Diego FC 2017-2019": "**Host team: San Diego FC · no home games in 2017–2019**",
+}
+# With a host team the scope lines show the seasons in which it has home games
+SCOPE_SEASONS = {"host Austin FC": "Showing 2022–2025 · games hosted by Austin FC"}
 # San Diego FC 2017-2019 has no games: every tab except Findings (all teams) shows
 # "No games match".
 NO_GAMES_TABS = {"San Diego FC 2017-2019": 7}
@@ -97,6 +108,16 @@ def main(verbose):
                 if name in OVERVIEW_GAP_LABEL and (
                         "Overview", OVERVIEW_GAP_LABEL[name]) not in found:
                     fail(f"{name}: Overview has no metric '{OVERVIEW_GAP_LABEL[name]}'")
+                markdown = [m.value for m in at.markdown]
+                if name in BANNER and BANNER[name] not in markdown:
+                    fail(f"{name}: banner {BANNER[name]!r} not found")
+                if name in SCOPE_SEASONS:
+                    captions = [c.value for c in at.caption]
+                    n_scope = sum(c.startswith(SCOPE_SEASONS[name]) for c in captions)
+                    wrong = [c for c in captions if c.startswith("Showing 2017–2025 · games hosted")]
+                    if n_scope < 5 or wrong:
+                        fail(f"{name}: {n_scope} scope lines with {SCOPE_SEASONS[name]!r}, "
+                             f"{len(wrong)} with 2017–2025")
                 infos = [i.value for i in at.info]
                 if name in NO_GAMES_TABS and len(infos) != NO_GAMES_TABS[name]:
                     fail(f"{name}: {len(infos)} 'no games' boxes, expected {NO_GAMES_TABS[name]}")
@@ -125,6 +146,15 @@ def main(verbose):
             fail(f"explorer Colorado Rapids: {found}, expected {want}")
         else:
             print(f"OK    explorer Colorado Rapids (picked in the tab): {found}")
+    # Banner button "Show all teams" resets the host team
+    at = run((2017, 2025), "Austin FC")
+    at.button(key="banner_reset").click().run()
+    if at.exception or at.session_state["host_team"] != "All teams" or \
+            "**All teams · 2017–2025**" not in [m.value for m in at.markdown]:
+        fail(f"banner reset: host team is {at.session_state['host_team']}")
+    else:
+        print("OK    banner 'Show all teams' resets the host team")
+
     # Findings: a button switches the tab (sets the tabs' state before they are drawn)
     at = run((2017, 2025), "All teams")
     buttons = [b for b in at.button if b.key and b.key.startswith("go_")]

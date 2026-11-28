@@ -356,8 +356,13 @@ def rain_finding(rain, reference):
 
 
 def altitude_finding(card):
-    """The altitude card's first two finding sentences joined into one."""
-    if not card or len(card["finding"]) < 2:
+    """For the Findings tab: the altitude card's first sentence (Colorado's gap) joined
+    with its sentence on home results at Colorado and Real Salt Lake against visitors
+    from low altitude."""
+    if not card or not card["finding"]:
         return None
-    a, b = card["finding"][0], card["finding"][1]
-    return a[:-1] + "; " + b[0].lower() + b[1:]
+    first = card["finding"][0]
+    at = next((f for f in card["finding"] if f.startswith("Home results")), None)
+    if at is None:
+        return first
+    return first[:-1] + "; " + at[0].lower() + at[1:]
