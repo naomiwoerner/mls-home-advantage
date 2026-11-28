@@ -274,10 +274,25 @@ LEFT JOIN away a ON a.team_id = f.home_team_id
 GROUP BY s.stadium_id, s.name, s.city, s.latitude, s.longitude, t.team_name, a.away_ppg
 ORDER BY games DESC"""
 
-# Away trips of one team (%(team)s, required) in the selected seasons: from its home
-# base that season (team_home_base, via game_conditions.away_base_stadium_id) to the
-# stadium actually used. One row per origin and destination.
+# Away trips of one team (%(team)s, required) in the selected seasons, one row per
+# destination stadium. The arc starts at the team's most recent home base in the
+# selection (away_base_stadium_id of its latest away game), so trips
+# from an earlier home base do not become separate arcs. avg_km is the actual trip
+# length (from the home base of that season); seasons lists the seasons of the trips.
 MAP_TRIPS = """
+WITH trips AS (
+    SELECT ga.stadium_id, ga.season, ga.travel_km, ga.home_points, ga.away_base_stadium_id,
+           ga.kickoff_utc
+    FROM game_analysis ga
+    WHERE ga.away_team_id = %(team)s
+      AND ga.season BETWEEN %(season_from)s AND %(season_to)s
+),
+latest_base AS (
+    SELECT away_base_stadium_id AS stadium_id
+    FROM trips
+    ORDER BY kickoff_utc DESC
+    LIMIT 1
+)
 SELECT o.name                                         AS origin,
        o.latitude                                     AS origin_lat,
        o.longitude                                    AS origin_lon,
@@ -286,14 +301,14 @@ SELECT o.name                                         AS origin,
        d.latitude                                     AS dest_lat,
        d.longitude                                    AS dest_lon,
        COUNT(*)                                       AS trips,
-       ROUND(AVG(ga.travel_km))                       AS avg_km,
-       ROUND(AVG(CASE ga.home_points WHEN 0 THEN 3 WHEN 1 THEN 1 ELSE 0 END), 2) AS away_ppg
-FROM game_analysis ga
-JOIN stadium o ON o.stadium_id = ga.away_base_stadium_id
-JOIN stadium d ON d.stadium_id = ga.stadium_id
-WHERE ga.away_team_id = %(team)s
-  AND ga.season BETWEEN %(season_from)s AND %(season_to)s
-GROUP BY o.name, o.latitude, o.longitude, d.name, d.city, d.latitude, d.longitude
+       ARRAY_AGG(DISTINCT t.season ORDER BY t.season) AS seasons,
+       ROUND(AVG(t.travel_km))                        AS avg_km,
+       ROUND(AVG(CASE t.home_points WHEN 0 THEN 3 WHEN 1 THEN 1 ELSE 0 END), 2) AS away_ppg
+FROM trips t
+JOIN stadium d ON d.stadium_id = t.stadium_id
+CROSS JOIN latest_base lb
+JOIN stadium o ON o.stadium_id = lb.stadium_id
+GROUP BY o.name, o.latitude, o.longitude, d.stadium_id, d.name, d.city, d.latitude, d.longitude
 ORDER BY trips DESC, d.name"""
 
 # --------------------------------------------------------------- team explorer

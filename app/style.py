@@ -18,7 +18,8 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from insights import BADGES, MIN_GAMES, band_label, card_markdown, enough_games, num
+from insights import (BADGES, MIN_GAMES, band_label, card_markdown, enough_games, num,
+                      season_list)
 
 ACCENT = HOME = "#1F6F4A"
 AWAY = "#D9734E"
@@ -435,16 +436,21 @@ def team_scatter(gaps, selected=None, gap_lines=(0.4, 0.6, 0.8, 1.0)):
                alt.Tooltip("home_road_gap:Q", title="Gap", format=".2f"),
                alt.Tooltip("rank_text:N", title="Gap rank"),
                alt.Tooltip("note:N", title="")]
-    color = alt.Color("group:N", title=None, scale=alt.Scale(
-        domain=["Colorado and Real Salt Lake", "Other teams", "Few games (not ranked)"],
-        range=[HIGHLIGHT, NEUTRAL, NEUTRAL]))
+    # fill and stroke on the same field share one legend, so the "few games" symbol is
+    # hollow there too (background fill, grey outline)
+    domain = ["Colorado and Real Salt Lake", "Other teams", "Few games (not ranked)"]
+    legend = alt.Legend(symbolStrokeWidth=2, symbolOpacity=1)
+    fill = alt.Fill("group:N", title=None, legend=legend, scale=alt.Scale(
+        domain=domain, range=[HIGHLIGHT, NEUTRAL, BACKGROUND]))
+    stroke = alt.Stroke("group:N", title=None, legend=legend, scale=alt.Scale(
+        domain=domain, range=[HIGHLIGHT, NEUTRAL, NEUTRAL]))
     enc = dict(x=alt.X("away_ppg:Q", scale=xs, title="Away points per game"),
                y=alt.Y("home_ppg:Q", scale=ys, title="Home points per game"),
-               color=color, tooltip=tooltip)
+               fill=fill, stroke=stroke, tooltip=tooltip)
     filled = alt.Chart(data).transform_filter("!datum.few").mark_point(
-        filled=True, size=130, opacity=0.95).encode(**enc)
+        filled=True, size=130, opacity=0.95, strokeWidth=1).encode(**enc)
     hollow = alt.Chart(data).transform_filter("datum.few").mark_point(
-        filled=False, fill=BACKGROUND, size=120, strokeWidth=2, opacity=1).encode(**enc)
+        filled=True, size=120, strokeWidth=2, opacity=1).encode(**enc)
     layers += [filled.add_params(pick), hollow]
     if selected is not None and selected in set(data["team_name"]):
         layers.append(alt.Chart(data[data["team_name"] == selected]).mark_point(
@@ -565,8 +571,31 @@ def gap_step(gap, edges):
     return 3
 
 
-def gap_color(gap, edges):
-    return _rgb(GAP_STEPS[gap_step(gap, edges)], 235)
+# With fewer than four stadiums with enough games (e.g. one host team), each value gets
+# its own legend item; these are the steps used for 1, 2 or 3 values (lowest first).
+FEW_VALUE_STEPS = {1: [2], 2: [1, 3], 3: [1, 2, 3]}
+
+
+def gap_legend(gaps):
+    """Legend items for the gap colours: a list of (upper, text, hex), lowest first.
+    Four or more distinct values (rounded to 2 decimals): the four quartile steps
+    ('0.16 to 0.55'). Fewer: one item per value ('0.97'), so one stadium does not read
+    as '0.97 to 0.97' four times. gap_legend_color() colours a circle by the same items."""
+    g = pd.Series(gaps, dtype=float).dropna()
+    values = sorted(set(g.round(2)))
+    if len(values) >= 4:
+        edges = gap_edges(g)
+        return [(edges[i + 1], f"{num(edges[i])} to {num(edges[i + 1])}", GAP_STEPS[i])
+                for i in range(4)]
+    return [(v, num(v), GAP_STEPS[k]) for v, k in zip(values, FEW_VALUE_STEPS.get(len(values), []))]
+
+
+def gap_legend_color(gap, items):
+    """Hex colour of the first legend item whose upper bound the gap does not exceed."""
+    for upper, _, color in items:
+        if round(float(gap), 2) <= round(upper, 2):
+            return color
+    return items[-1][2]
 
 
 TIP_FIELDS = ["title", "line1", "line2", "line3"]
@@ -582,7 +611,7 @@ def stadium_map(stadiums, trips=None, team=None):
     """pydeck map: stadiums sized by games and colored by the home team's gap at that
     stadium in four steps (quartiles of the stadiums with enough games; grey for fewer
     than MIN_GAMES games, see insights.enough_games); optional away-trip arcs of one team.
-    Returns (deck, edges) with the five edges of the colour steps.
+    Returns (deck, legend) with the legend items of gap_legend().
     Basemap: Carto 'light' tiles, which need no API key.
     Tooltips: Streamlit inserts field values as plain text, so the HTML is in the
     template and every layer has the same plain-text fields (TIP_FIELDS)."""
@@ -590,9 +619,9 @@ def stadium_map(stadiums, trips=None, team=None):
 
     data = stadiums.copy()
     data["few"] = ~enough_games(data["games"]) | data["gap"].isna()
-    edges = gap_edges(data.loc[~data["few"], "gap"])
+    legend = gap_legend(data.loc[~data["few"], "gap"])
     data["color"] = data.apply(lambda r: _rgb(NEUTRAL, 200) if r["few"]
-                               else gap_color(float(r["gap"]), edges), axis=1)
+                               else _rgb(gap_legend_color(r["gap"], legend), 235), axis=1)
     data["radius"] = data["games"].map(map_radius)
     data["title"] = data["stadium"] + ", " + data["city"]
     data["line1"] = "Home team: " + data["home_team"]
@@ -611,7 +640,8 @@ def stadium_map(stadiums, trips=None, team=None):
         arcs["width"] = 1 + arcs["trips"].astype(float) * 0.7
         arcs["title"] = f"{team} at " + arcs["destination"]
         arcs["line1"] = arcs.apply(lambda r: f"{r['destination_city']} · {int(r['trips'])} "
-                                             f"trip{'s' if r['trips'] != 1 else ''}", axis=1)
+                                             f"trip{'s' if r['trips'] != 1 else ''} "
+                                             f"({season_list(r['seasons'])})", axis=1)
         arcs["line2"] = arcs["avg_km"].map(lambda v: f"Average distance: {v:,.0f} km")
         arcs["line3"] = arcs["away_ppg"].map(lambda v: f"Away PPG there: {v:.2f}")
         layers.append(pdk.Layer(
@@ -624,7 +654,7 @@ def stadium_map(stadiums, trips=None, team=None):
         bases = arcs.drop_duplicates(["origin_lon", "origin_lat"]).copy()
         bases["title"] = f"{team} home base"
         bases["line1"] = bases["origin"]
-        bases["line2"] = "Trips start here (home base that season)"
+        bases["line2"] = "Arcs start here (most recent home base in the selection)"
         bases["line3"] = ""
         layers.append(pdk.Layer(
             "ScatterplotLayer", data=bases[["origin_lon", "origin_lat"] + TIP_FIELDS],
@@ -641,11 +671,11 @@ def stadium_map(stadiums, trips=None, team=None):
                            "fontSize": "13px", "lineHeight": "1.4", "padding": "8px 10px",
                            "borderRadius": "6px", "maxWidth": "280px",
                            "boxShadow": "0 1px 4px rgba(0,0,0,0.18)"}})
-    return deck, edges
+    return deck, legend
 
 
-def map_legend_html(edges, max_games, team=None):
-    """Compact legend above the map: the four gap steps with their ranges, grey 'few
+def map_legend_html(legend, max_games, team=None):
+    """Compact legend above the map: the gap colours (gap_legend items), grey 'few
     games' dot, three circle sizes (same formula as the map) and, with arcs, the trip
     line and home base dot."""
     sizes = [g for g in (10, 50, 100, 150) if g <= max(max_games, 10)]
@@ -659,9 +689,9 @@ def map_legend_html(edges, max_games, team=None):
     parts = [
         f'<span style="{item}">Gap at the stadium:</span>' + "".join(
             f'<span style="{item};margin-right:12px"><span style="display:inline-block;'
-            f'width:12px;height:12px;border-radius:50%;background:{GAP_STEPS[i]};'
-            f'border:1px solid {REFERENCE}"></span>{num(edges[i])} to {num(edges[i + 1])}</span>'
-            for i in range(4)),
+            f'width:12px;height:12px;border-radius:50%;background:{color};'
+            f'border:1px solid {REFERENCE}"></span>{text}</span>'
+            for _, text, color in legend),
         f'<span style="{item}"><span style="display:inline-block;width:12px;height:12px;'
         f'border-radius:50%;background:{NEUTRAL}"></span>too few games '
         '(gap not compared)</span>',

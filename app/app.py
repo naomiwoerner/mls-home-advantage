@@ -197,7 +197,7 @@ with tab_findings:
             [("Travel distance", "Travel distance", f_distance, "distance_band", f_ref),
              ("time zones", "Time zones", f_tz, "sentence", f_ref)]
             + [("weather", m, f_weather[m], "band", f_out) for m in q.WEATHER_BANDS],
-            f_card)
+            f_card, reg, all_seasons=(season_from, season_to) == (seasons[0], seasons[-1]))
         with st.container(border=True, key="findings_headline"):
             st.markdown("**In short:** " + " ".join(headline))
 
@@ -239,7 +239,7 @@ with tab_findings:
             with st.container(border=True, key="regression_card"):
                 sty.badge(("fixed value, all seasons", "gray"))
                 st.markdown("**How much the conditions tell us.** "
-                            + ins.regression_sentence(reg, model))
+                            + ins.regression_sentence(reg, model) + " " + ins.REGRESSION_VS_GROUPS)
             sty.chart_heading(
                 f"Regression coefficients: {ins.REGRESSION_MODELS[model].lower()}",
                 how="Each dot is the change in home points per game that goes with one unit of "
@@ -477,13 +477,15 @@ with tab_map:
         else:
             arc_text = "choose a team in the Team explorer to see its away trips"
         st.markdown(f"**Stadiums:** {stadium_text} · **Arcs:** {arc_text}")
-        deck, gap_edges = sty.stadium_map(stadiums, trips, explorer_name)
-        st.html(sty.map_legend_html(gap_edges, int(stadiums["games"].max()),
+        deck, gap_legend = sty.stadium_map(stadiums, trips, explorer_name)
+        st.html(sty.map_legend_html(gap_legend, int(stadiums["games"].max()),
                                     explorer_name if show_trips else None))
         st.pydeck_chart(deck, height=560)
         st.caption("Gap at the stadium: home PPG there minus the home team's away PPG in the "
-                   "selected seasons. Colour steps: quarters of the stadiums with enough games. "
-                   "Hover a circle or arc for details.")
+                   "selected seasons. Colour steps: quarters of the stadiums with enough games "
+                   "(with fewer than four, one colour per value). One arc per stadium visited, "
+                   "drawn from the team's most recent home base; the distance is the actual "
+                   "trip. Hover a circle or arc for details.")
         table = stadiums.drop(columns=["stadium_id", "latitude", "longitude"]).rename(columns={
             "stadium": "Stadium", "city": "City", "home_team": "Home team", "games": "Games",
             "home_ppg": "Home PPG", "team_away_ppg": "Team away PPG", "gap": "Gap"})
@@ -492,10 +494,12 @@ with tab_map:
             queries.append((q.MAP_TRIPS, {**params, "team": explorer_id}))
         sty.details(table, queries)
         if show_trips:
-            sty.details(trips[["destination", "destination_city", "trips", "avg_km", "away_ppg",
-                               "origin"]].rename(columns={
+            sty.details(trips.assign(seasons=trips["seasons"].map(ins.season_list))[
+                ["destination", "destination_city", "trips", "seasons", "avg_km", "away_ppg",
+                 "origin"]].rename(columns={
                 "destination": "Destination", "destination_city": "City", "trips": "Trips",
-                "avg_km": "Avg. km", "away_ppg": "Away PPG", "origin": "From"}),
+                "seasons": "Seasons", "avg_km": "Avg. km", "away_ppg": "Away PPG",
+                "origin": "Arc from"}),
                 label=f"Details: away trips of {explorer_name}")
 
 # ------------------------------------------------------------------ team explorer

@@ -31,7 +31,9 @@ CAVEAT = "This is an association in the data, not proof of cause."
 HEADLINE = ("**In short:** Home advantage fell from a home-road gap of 1.06 in 2017 to 0.38 in "
             "2025. Travel distance, time zones and weather show no clear association with home "
             "results; home results in rain of 1 mm/h and more are only just above the average. "
-            "For altitude, Colorado stands out through weak away results rather than stronger "
+            "With team strength held equal, cold kickoffs below 10 °C and rain of 1 mm/h and "
+            "more go with slightly more home points (outdoor games), but with 9 conditions "
+            "tested one of these may be chance. For altitude, Colorado stands out through weak away results rather than stronger "
             "home results.")
 
 # (combination, tab label, metric label) -> expected value as shown
@@ -261,6 +263,45 @@ def main(verbose):
         fail(f"map card: {card[:120]!r}")
     else:
         print(f"OK    map card: {card[:110]}...")
+    reg_card = [m.value for m in at.tabs[0].markdown
+                if m.value.startswith("**How much the conditions tell us.**")]
+    if not reg_card or "do not hold team strength equal" not in reg_card[0]:
+        fail(f"regression card without the note on group comparisons: {reg_card}")
+    else:
+        print("OK    regression card says the group comparisons do not hold strength equal")
+
+    # Map with a host team: one stadium with enough games -> one legend value, not
+    # "0.97 to 0.97" four times; arcs: one per destination, trips add up to away games
+    import json
+    import re
+    for team, away_games, check in [("Colorado Rapids", 119, None),
+                                    ("Atlanta United FC", 119,
+                                     ("BC Place", "Vancouver · 2 trips (2017, 2019)"))]:
+        at = run((2017, 2025), team)
+        at.session_state["explorer_team"] = team
+        at.run()
+        tab = at.tabs[6]
+        legend = next((h.proto.body for h in tab.get("html") if "Gap at the stadium" in
+                       h.proto.body), "")
+        items = re.findall(r'</span>([^<]+)</span>', legend.split("too few games")[0])
+        same = [i for i in items if re.fullmatch(r"(\S+) to \1", i)]
+        trips = next((d.value for d in tab.dataframe if "Trips" in d.value.columns), None)
+        spec = json.loads(tab.get("deck_gl_json_chart")[0].proto.json)
+        arcs = next(l["data"] for l in spec["layers"] if l["@@type"] == "ArcLayer")
+        problems = []
+        if len(items) != 1 or same:
+            problems.append(f"legend items {items}")
+        if trips is None or int(trips["Trips"].sum()) != away_games:
+            problems.append(f"trips {None if trips is None else trips['Trips'].sum()}")
+        if trips is not None and (len(arcs) != len(trips) or trips["Destination"].duplicated().any()):
+            problems.append(f"{len(arcs)} arcs for {len(trips)} destinations")
+        if check and not any(a["line1"] == check[1] for a in arcs):
+            problems.append(f"no arc {check[1]!r}")
+        if problems:
+            fail(f"map, {team}: " + "; ".join(problems))
+        else:
+            print(f"OK    map, {team}: legend {items}, {len(arcs)} arcs, "
+                  f"{away_games} trips" + (f", {check[1]}" if check else ""))
     print("PASS" if not failures else f"FAIL: {failures} problems")
     return failures
 

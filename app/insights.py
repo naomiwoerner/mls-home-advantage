@@ -528,7 +528,7 @@ HEADLINE_LABELS = {
 }
 
 
-def findings_headline(by_season, conditions, card):
+def findings_headline(by_season, conditions, card, regression=None, all_seasons=True):
     """Two or three sentences that answer the research question, from the same rules
     as the finding cards.
 
@@ -538,6 +538,11 @@ def findings_headline(by_season, conditions, card):
                may share a topic (temperature, rain and wind -> 'weather'); measure is a
                key of HEADLINE_LABELS
     card       altitude_card() result or None
+    regression parse_regression() result or None: adds regression_weather_clause()
+               after the conditions, so the headline does not contradict the regression
+               chart below it
+    all_seasons False when the selection is not 2017-2025 (the regression is fixed for
+               all seasons, which the clause then says)
     """
     lines = []
     if by_season is not None and not by_season.empty:
@@ -591,6 +596,10 @@ def findings_headline(by_season, conditions, card):
         text = "; ".join(parts)
         lines.append(text[0].upper() + text[1:] + ".")
 
+    clause = regression_weather_clause(regression, all_seasons) if regression else None
+    if clause:
+        lines.append(clause)
+
     if card:
         f = card["facts"]
         if f["away_rank"] and f["away_rank"] >= f["n_teams"] - 2 and f["home_side"] != "above":
@@ -621,6 +630,9 @@ REGRESSION_LABELS = {
     "wind_25kmh_plus": ("Wind: 25 km/h and above (vs other outdoor games)",
                         "wind of 25 km/h and above", None),
 }
+# Why the regression and the group comparisons on the other tabs can differ
+REGRESSION_VS_GROUPS = ("The group comparisons above and in the other tabs do not hold team "
+                        "strength equal, which is why the two can differ.")
 REGRESSION_MODELS = {"A1": "Home points, all games",
                      "B1": "Home points, outdoor games with weather"}
 
@@ -663,3 +675,59 @@ def regression_sentence(regression, model):
              f"{r2 * 100:.0f}% of the variation in home points (R-squared {r2:.3f}, "
              f"{regression[model]['n']:,} games).")
     return text
+
+
+# Weather terms of the outdoor model (B1) and how the headline names them
+REGRESSION_WEATHER = {"cold_below_10c": "cold kickoffs below 10 °C",
+                      "hot_30c_plus": "hot kickoffs of 30 °C and above",
+                      "rain_1mm_plus": "rain of 1 mm/h and more",
+                      "wind_25kmh_plus": "wind of 25 km/h and above"}
+SLIGHT = 0.5   # coefficients below this (home points per game) are "slightly"
+
+
+def regression_weather_clause(regression, all_seasons=True, model="B1"):
+    """Sentence for the Findings headline when weather terms of the outdoor model have a
+    95% interval that excludes 0, or None. The group comparisons do not hold team strength
+    equal, so they can say 'no clear association' while the regression finds one; this
+    sentence names those terms and says that some may be chance (many terms tested)."""
+    rows = regression_rows(regression, model)
+    if rows.empty:
+        return None
+    clear = rows[rows["clear"] & rows["variable"].isin(REGRESSION_WEATHER)]
+    if clear.empty:
+        return None
+    parts = []
+    for sign, word in ((1, "more"), (-1, "fewer")):
+        hit = clear[(clear["coef"] > 0) == (sign > 0)]
+        if hit.empty:
+            continue
+        names = _join([REGRESSION_WEATHER[v] for v in hit["variable"]])
+        slight = "slightly " if hit["coef"].abs().max() < SLIGHT else ""
+        verb = "goes" if len(hit) == 1 else "go"
+        parts.append((names, verb, f"{slight}{word}"))
+    if len(parts) == 1:
+        names, verb, how = parts[0]
+        body = f"{names} {verb} with {how} home points"
+    else:
+        (n1, v1, h1), (n2, _, h2) = parts
+        body = f"{n1} {v1} with {h1} home points and {n2} with {h2}"
+    scope = "outdoor games" if all_seasons else "outdoor games, all seasons 2017–2025"
+    chance = "one of these" if len(clear) > 1 else "this"
+    return (f"With team strength held equal, {body} ({scope}), but with {len(rows)} "
+            f"conditions tested {chance} may be chance.")
+
+
+def season_list(seasons):
+    """'2017, 2019' or '2017–2019, 2022' (runs of three or more seasons as a range)."""
+    seasons = sorted({int(s) for s in seasons})
+    out, i = [], 0
+    while i < len(seasons):
+        j = i
+        while j + 1 < len(seasons) and seasons[j + 1] == seasons[j] + 1:
+            j += 1
+        if j - i >= 2:
+            out.append(f"{seasons[i]}–{seasons[j]}")
+        else:
+            out += [str(x) for x in seasons[i:j + 1]]
+        i = j + 1
+    return ", ".join(out)

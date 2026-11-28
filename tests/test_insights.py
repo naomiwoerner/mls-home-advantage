@@ -413,6 +413,58 @@ def test_altitude_finding():
     assert ins.altitude_finding(None) is None
 
 
+def test_regression_weather_clause():
+    reg = ins.parse_regression(REG_FULL)
+    clause = ins.regression_weather_clause(reg)
+    assert clause == (
+        "With team strength held equal, cold kickoffs below 10 °C and rain of 1 mm/h and more "
+        "go with slightly more home points (outdoor games), but with 9 conditions tested one "
+        "of these may be chance."), clause
+    assert "all seasons 2017–2025" in ins.regression_weather_clause(reg, all_seasons=False)
+    # the headline carries the clause after the conditions, before altitude
+    season = pd.DataFrame({"season": [2017, 2025], "home_ppg": [1.91, 1.56],
+                           "away_ppg": [0.85, 1.18], "home_road_gap": [1.06, 0.38]})
+    lines = ins.findings_headline(season, headline_conditions(),
+                                  ins.altitude_card(*altitude_inputs()), reg)
+    assert len(lines) == 4 and lines[2] == clause, lines
+    # one clear term, negative: singular verb, "fewer", "this may be chance"
+    reg["B1"]["cold_below_10c"] = (0.10, -0.02, 0.22, 0.10)
+    reg["B1"]["rain_1mm_plus"] = (-0.30, -0.55, -0.05, 0.02)
+    assert ins.regression_weather_clause(reg) == (
+        "With team strength held equal, rain of 1 mm/h and more goes with slightly fewer home "
+        "points (outdoor games), but with 9 conditions tested this may be chance.")
+    # no weather term clear (altitude still is): no clause, headline unchanged
+    reg["B1"]["rain_1mm_plus"] = (0.20, -0.05, 0.45, 0.10)
+    assert ins.regression_weather_clause(reg) is None
+    assert ins.regression_rows(reg, "B1")["clear"].any()
+    assert len(ins.findings_headline(season, headline_conditions(), None, reg)) == 2
+    assert ins.regression_weather_clause({}) is None
+    for word in ("cause", "because", "effect", "leads to"):
+        assert word not in clause.lower(), word
+
+
+def test_season_list():
+    assert ins.season_list([2019, 2017]) == "2017, 2019"
+    assert ins.season_list([2017, 2018, 2019, 2022, 2023]) == "2017–2019, 2022, 2023"
+    assert ins.season_list([2024]) == "2024"
+
+
+def test_map_gap_legend():
+    import style as sty
+    # one stadium (one host team): one item with its value, not "0.97 to 0.97" four times
+    one = sty.gap_legend([0.97])
+    assert [t for _, t, _ in one] == ["0.97"], one
+    assert sty.gap_legend_color(0.97, one) == one[0][2]
+    two = sty.gap_legend([0.76, 0.40, 0.76])
+    assert [t for _, t, _ in two] == ["0.40", "0.76"], two
+    assert sty.gap_legend_color(0.40, two) != sty.gap_legend_color(0.76, two)
+    four = sty.gap_legend([0.16, 0.5, 0.7, 0.9, 0.97])
+    assert len(four) == 4 and four[0][1] == "0.16 to 0.50" and four[-1][1].endswith("0.97")
+    assert sty.gap_legend_color(0.16, four) == sty.GAP_STEPS[0]
+    assert sty.gap_legend_color(0.97, four) == sty.GAP_STEPS[3]
+    assert sty.gap_legend([]) == []
+
+
 if __name__ == "__main__":
     checks = [f for name, f in sorted(globals().items()) if name.startswith("test_")]
     for check in checks:
