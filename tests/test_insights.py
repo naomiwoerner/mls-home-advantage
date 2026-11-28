@@ -465,6 +465,52 @@ def test_map_gap_legend():
     assert sty.gap_legend([]) == []
 
 
+def test_win_percentages():
+    totals = pd.Series({"games": 3145, "home_ppg": 1.72, "home_win_pct": 49.0,
+                        "draw_pct": 24.7, "away_win_pct": 26.3})
+    assert ins.results_sentence(totals) == (
+        "Home teams earned 1.72 points per game: they won 49.0%, drew 24.7% and lost 26.3% of "
+        "their games.")
+    host = totals.copy()
+    host[["games", "home_ppg", "home_win_pct", "draw_pct", "away_win_pct"]] = [119, 1.82, 52.1,
+                                                                                26.1, 21.8]
+    assert ins.results_sentence(host, "Atlanta United FC") == (
+        "Atlanta United FC earned 1.82 points per game at home: won 52.1%, drew 26.1% and lost "
+        "21.8% of its home games.")
+    assert ins.results_sentence(pd.Series({**totals, "games": 0})) is None
+    # headline: win % of the first and last season after the gap
+    season = pd.DataFrame({"season": [2017, 2025], "home_ppg": [1.91, 1.56],
+                           "away_ppg": [0.85, 1.18], "home_road_gap": [1.06, 0.38],
+                           "home_win_pct": [55.6, 43.7]})
+    assert ins.findings_headline(season, [], None)[0] == (
+        "Home advantage fell from a home-road gap of 1.06 in 2017 to 0.38 in 2025; home teams "
+        "won 55.6% of their games in 2017 and 43.7% in 2025.")
+    same = season.assign(home_road_gap=[0.40, 0.42])
+    assert ins.findings_headline(same, [], None)[0] == (
+        "The home-road gap stayed about the same: 0.40 in 2017 and 0.42 in 2025; home teams "
+        "won 55.6% of their games in 2017 and 43.7% in 2025.")
+    one = pd.DataFrame({"season": [2024], "home_ppg": [1.59], "away_ppg": [1.17],
+                        "home_road_gap": [0.42], "home_win_pct": [44.8]})
+    assert ins.findings_headline(one, [], None)[0] == (
+        "In 2024, the home-road gap was 0.42 and home teams won 44.8% of their games.")
+    # finding card "Home edge over time"
+    assert ins.win_share_sentence(season) == (
+        "Home teams won 55.6% of their games in 2017 and 43.7% in 2025.")
+    assert ins.win_share_sentence(one) == "Home teams won 44.8% of their games in 2024."
+    assert ins.win_share_sentence(season.iloc[0:0]) is None
+
+
+def test_scale_sentence():
+    # all teams, all seasons: 3,145 games / 185 team-seasons = 17
+    assert ins.scale_sentence(3145, 185) == (
+        "A team plays about 17 home games per season, so 0.1 points per game is about 1.7 "
+        "points over a season's home games.")
+    assert ins.scale_sentence(119, 7).startswith("A team plays about 17 home games")  # host team
+    assert ins.scale_sentence(493, 29).startswith("A team plays about 17 home games")  # one season
+    assert "about 2.0 points" in ins.scale_sentence(400, 20)    # from the data, not fixed
+    assert ins.scale_sentence(0, 0) is None
+
+
 if __name__ == "__main__":
     checks = [f for name, f in sorted(globals().items()) if name.startswith("test_")]
     for check in checks:

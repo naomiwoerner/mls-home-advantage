@@ -209,6 +209,46 @@ def trend_sentences(by_season, host=None):
     return lines
 
 
+def pct(value):
+    """A percentage with one decimal: 49.0%."""
+    return num(value, ".1f") + "%"
+
+
+def results_sentence(totals, host=None):
+    """Overview, under the metrics: home PPG translated into wins, draws and losses.
+    totals: OVERVIEW_TOTALS row (home_ppg, home_win_pct, draw_pct, away_win_pct)."""
+    if totals is None or not totals["games"]:
+        return None
+    won, drew, lost = (pct(totals[c]) for c in ("home_win_pct", "draw_pct", "away_win_pct"))
+    if host is None:
+        return (f"Home teams earned {totals['home_ppg']:.2f} points per game: they won {won}, "
+                f"drew {drew} and lost {lost} of their games.")
+    return (f"{host} earned {totals['home_ppg']:.2f} points per game at home: won {won}, "
+            f"drew {drew} and lost {lost} of its home games.")
+
+
+def win_share_sentence(by_season):
+    """Findings card 'Home edge over time': home win % in the first and last season."""
+    if by_season is None or by_season.empty:
+        return None
+    first, last = by_season.iloc[0], by_season.iloc[-1]
+    if len(by_season) == 1:
+        return (f"Home teams won {pct(first['home_win_pct'])} of their games in "
+                f"{int(first['season'])}.")
+    return (f"Home teams won {pct(first['home_win_pct'])} of their games in "
+            f"{int(first['season'])} and {pct(last['home_win_pct'])} in {int(last['season'])}.")
+
+
+def scale_sentence(games, team_seasons):
+    """'How to read' line on scale: home games per team and season in the selection
+    (games / team-seasons, rounded), and what 0.1 points per game adds up to."""
+    if not games or not team_seasons:
+        return None
+    per = round(float(games) / float(team_seasons))
+    return (f"A team plays about {per} home games per season, so 0.1 points per game is about "
+            f"{0.1 * per:.1f} points over a season's home games.")
+
+
 def trend_direction(by_season):
     """Badge text for the trend: the home-road gap of the last season vs the first."""
     if by_season is None or len(by_season) < 2:
@@ -550,15 +590,21 @@ def findings_headline(by_season, conditions, card, regression=None, all_seasons=
         f_s, l_s = int(first["season"]), int(last["season"])
         g1, g2 = num(first["home_road_gap"]), num(last["home_road_gap"])
         direction = trend_direction(by_season)
+        wins = "home_win_pct" in by_season.columns
+        w1 = pct(first["home_win_pct"]) if wins else None
+        w2 = pct(last["home_win_pct"]) if wins else None
+        win_text = (f"; home teams won {w1} of their games in {f_s} and {w2} in {l_s}"
+                    if wins else "")
         if len(by_season) == 1:
-            lines.append(f"In {f_s}, the home-road gap was {g1}.")
+            lines.append(f"In {f_s}, the home-road gap was {g1}"
+                         + (f" and home teams won {w1} of their games." if wins else "."))
         elif direction == "about the same":
             lines.append(f"The home-road gap stayed about the same: {g1} in {f_s} and {g2} "
-                         f"in {l_s}.")
+                         f"in {l_s}{win_text}.")
         else:
             verb = "fell" if direction == "lower" else "rose"
             lines.append(f"Home advantage {verb} from a home-road gap of {g1} in {f_s} to {g2} "
-                         f"in {l_s}.")
+                         f"in {l_s}{win_text}.")
 
     topics, order = {}, []
     for topic, measure, df, col, ref in conditions:

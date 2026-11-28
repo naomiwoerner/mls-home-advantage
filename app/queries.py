@@ -69,7 +69,9 @@ SELECT {MEASURES},
                                                                        AS home_road_gap,
        -- points per team and game, home and away together (each game gives both)
        ROUND((AVG(home_points) + AVG(CASE home_points WHEN 0 THEN 3 WHEN 1 THEN 1 ELSE 0 END)) / 2, 2)
-                                                                       AS team_ppg
+                                                                       AS team_ppg,
+       -- host team and season pairs, for "home games per team and season" (scale note)
+       COUNT(DISTINCT home_team_id || '-' || season)                   AS team_seasons
 FROM filtered"""
 
 # Per season, with the change from the previous season in the data (LAG),

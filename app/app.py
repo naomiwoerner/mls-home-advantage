@@ -116,6 +116,9 @@ else:
 totals = run_query(q.OVERVIEW_TOTALS, params).iloc[0]
 has_games = bool(totals["games"])
 selection_ppg = float(totals["ppg_exact"]) if has_games else None
+# "How to read" line on scale (home games per team and season in the selection)
+scale_note = ins.scale_sentence(totals["games"], totals["team_seasons"]) if has_games else None
+scale_how = f"\n\n{scale_note}" if scale_note else ""
 
 def tz_groups(tz):
     """Time-zone rows in display order with an axis label ('2 · westward') and a
@@ -203,7 +206,8 @@ with tab_findings:
 
         trend = ins.trend_direction(f_season)
         findings = [
-            ("Home edge over time", " ".join(ins.trend_sentences(f_season)[:2]), "Overview",
+            ("Home edge over time", " ".join(ins.trend_sentences(f_season)[:2]
+                                             + [ins.win_share_sentence(f_season)]), "Overview",
              (f"home-road gap {trend}", "gray")),
             ("Travel distance",
              ins.first_sentence(ins.compare_groups(f_distance, "distance_band", f_ref)), "Travel",
@@ -299,6 +303,7 @@ with tab_overview:
                           "Its home-road gap (home PPG minus its own away PPG) is in the Team "
                           "explorer.") + " The small line shows the value in the first season of "
                          "the selection.")
+        st.markdown(ins.results_sentence(totals, None if team_id is None else team_choice))
         sty.chart_heading(
             chart_title("Home and away points per game by season",
                         "{team}: home and visitors' points per game by season"),
@@ -311,7 +316,7 @@ with tab_overview:
                 + ("the home-road gap" if team_id is None else "home minus visitors")
                 + ": green where home is higher, coral where "
                 + ("away teams" if team_id is None else "visitors") + " earned more."
-                + " Seasons 2020 and 2021 (COVID) are not in the data.")
+                + " Seasons 2020 and 2021 (COVID) are not in the data." + scale_how)
         sty.show_chart(sty.season_chart(
             by_season, home_label="Home team" if team_id is None else team_choice,
             away_label="Away team" if team_id is None else "Visitors", gap_label=gap_name))
@@ -337,7 +342,7 @@ with tab_travel:
             chart_title("Home points per game by away travel distance",
                         "{team}: home points per game by the visitors' travel distance"),
             how=sty.HOW_TO_READ + "\n\nTravel is the great-circle distance from the away "
-                "team's home stadium that season to the game stadium.")
+                "team's home stadium that season to the game stadium." + scale_how)
         sty.show_chart(sty.dot_interval_chart(
             distance, "distance_band", reference=selection_ppg, y_title="Away team travel"))
         sty.details(sty.group_table(distance, "distance_band", "Distance"),
@@ -358,7 +363,7 @@ with tab_tz:
             how=sty.HOW_TO_READ + "\n\nMarker shape shows the direction the away team "
                 "travelled: circle eastward (the local clock is ahead of the away team's body "
                 "clock), triangle westward, square same zone. Direction comes from the UTC "
-                "offsets at kickoff, so daylight saving time is applied.")
+                "offsets at kickoff, so daylight saving time is applied." + scale_how)
         sty.show_chart(sty.dot_interval_chart(
             tz, "group", reference=selection_ppg, y_title="Zones crossed · direction",
             labels=tz["group"], shape_col="travel_direction", dot_color=sty.REFERENCE))
@@ -418,7 +423,7 @@ with tab_altitude:
                         "{team}: home points per game by the visitors' altitude difference"),
             how=sty.HOW_TO_READ + "\n\nOnly Colorado (about 1,590 m) and Real Salt Lake (about "
                 "1,350 m) play high above sea level. Altitude difference = game stadium minus "
-                "the away team's home stadium.")
+                "the away team's home stadium." + scale_how)
         sty.show_chart(sty.dot_interval_chart(
             altitude, "altitude_group", reference=selection_ppg, y_title="Altitude difference"))
         sty.details(sty.group_table(altitude, "altitude_group", "Altitude group"),
@@ -448,7 +453,7 @@ with tab_weather:
                         "{team}: home points per game by " + measure.lower() + " at kickoff"),
             how=sty.HOW_TO_READ + "\n\nHere the dashed line is the average of all outdoor "
                 "games in the selection. Weather is the ERA5 grid estimate for the kickoff hour "
-                "at the stadium's location, not a reading at the stadium.")
+                "at the stadium's location, not a reading at the stadium." + scale_how)
         sty.show_chart(sty.dot_interval_chart(
             weather, "band", reference=outdoor_ppg, y_title=measure,
             reference_label="Outdoor average"))
