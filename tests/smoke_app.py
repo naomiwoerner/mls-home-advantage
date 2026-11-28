@@ -150,7 +150,9 @@ def main(verbose):
                 # Findings: headline card first, one badge per finding card
                 f_md = [m.value for m in at.tabs[0].markdown]
                 n_badges = sum(v.startswith(":") and "-badge[" in v for v in f_md)
-                n_cards = sum(v.startswith("**") and not v.startswith("**In short") for v in f_md)
+                # card titles end with ".**" ("**Travel distance.** ..."); chart headings do not
+                n_cards = sum(v.startswith("**") and ".**" in v.split("\n")[0]
+                              and not v.startswith("**In short") for v in f_md)
                 if not any(v.startswith("**In short:** ") for v in f_md) or n_badges != n_cards:
                     fail(f"{name}: findings headline missing or {n_badges} badges for "
                          f"{n_cards} cards")
@@ -232,6 +234,33 @@ def main(verbose):
             if verbose:
                 for text in findings:
                     print(f"        {text}")
+    # Findings: regression chart with one row per condition variable (A1: 5, B1: 9)
+    import pyarrow as pa
+    at = run((2017, 2025), "All teams")
+    rows = {}
+    for label, model in [("Home points, all games", "A1"),
+                         ("Home points, outdoor games with weather", "B1")]:
+        at.segmented_control(key="reg_model").set_value(label).run()
+        charts = at.tabs[0].get("vega_lite_chart")
+        if at.exception or not charts:
+            fail(f"regression {model}: no chart ({at.exception})")
+            continue
+        rows[model] = max(pa.ipc.open_stream(d.data.data).read_all().num_rows
+                          for d in charts[-1].proto.datasets)
+    if rows != {"A1": 5, "B1": 9}:
+        fail(f"regression chart rows {rows}, expected A1 5, B1 9")
+    else:
+        print(f"OK    regression chart on Findings: {rows['A1']} rows (all games), "
+              f"{rows['B1']} rows (outdoor)")
+
+    # Map card: largest and smallest stadium gaps, pointer to the Travel tab
+    at = run((2017, 2025), "All teams")
+    card = next((m.value for m in at.tabs[6].markdown if "Largest home-road gap" in m.value), "")
+    if not card.startswith("Largest home-road gap at a stadium: ") or "Smallest: " not in card \
+            or "compared in the Travel tab" not in card:
+        fail(f"map card: {card[:120]!r}")
+    else:
+        print(f"OK    map card: {card[:110]}...")
     print("PASS" if not failures else f"FAIL: {failures} problems")
     return failures
 

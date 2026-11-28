@@ -266,16 +266,98 @@ def test_altitude_card_other_rank_strength_and_few_games():
     assert card["status"] == "few"
 
 
+def stadium_rows(*rows):
+    """rows: (stadium, home_team, games, gap)"""
+    return pd.DataFrame(rows, columns=["stadium", "home_team", "games", "gap"])
+
+
+def test_enough_games():
+    assert list(ins.enough_games(pd.Series([119, 30, 17]))) == [True, True, False]
+    # one season: nobody reaches MIN_GAMES, so every row counts
+    assert list(ins.enough_games(pd.Series([17, 17, 15]))) == [True, True, True]
+
+
 def test_map_sentences():
-    df = groups(("1: <500 km", 355, 1.70, 0.14), ("2: 500-1,500 km", 1318, 1.71, 0.07))
-    df = df.rename(columns={"band": "distance_band"})
-    lines = ins.map_sentences(df, 1.72)
-    assert lines[0] == ("Travel distance shows no clear association with home results: both "
-                        "groups are within 0.02 points of the average (1.72)."), lines
-    assert lines[-1].startswith("The map is for orientation") and ins.CAVEAT not in lines
-    other = ins.map_sentences(groups(("1: a", 500, 2.2, 0.1), ("2: b", 500, 1.72, 0.1)).rename(
-        columns={"band": "distance_band"}), 1.7)
-    assert other[0].startswith("Travel distance: higher than average: a, 2.20"), other
+    df = stadium_rows(("A Park", "Team A", 119, 1.10), ("B Field", "Team B", 100, 0.95),
+                      ("C Stadium", "Team C", 90, 0.70), ("D Arena", "Team D", 80, 0.50),
+                      ("E Park", "Team E", 70, 0.40), ("F Field", "Team F", 60, -0.05),
+                      ("G Bowl", "Team G", 120, 0.60), ("Tiny Park", "Team H", 12, 2.50))
+    lines = ins.map_sentences(df)
+    assert lines[0] == ("Largest home-road gap at a stadium: A Park (Team A) 1.10; B Field "
+                        "(Team B) 0.95; C Stadium (Team C) 0.70."), lines
+    assert lines[1] == ("Smallest: F Field (Team F) \u22120.05; E Park (Team E) 0.40; D Arena "
+                        "(Team D) 0.50."), lines
+    assert lines[2] == "1 stadium with fewer than 30 games is grey and not compared.", lines
+    assert lines[-1] == "Travel distance itself is compared in the Travel tab.", lines
+    assert not any("Tiny" in line for line in lines)
+    # few stadiums: at most half on each side, so no stadium is in both lists
+    two = ins.map_sentences(df.iloc[[0, 1, 7]])
+    assert two[0].endswith("A Park (Team A) 1.10.") and two[1] == "Smallest: B Field (Team B) 0.95."
+    assert ins.map_sentences(df.iloc[[7]])[0] == ins.TOO_FEW
+    assert ins.map_sentences(df.iloc[0:0]) is None
+
+
+REG_FULL = """== Model A1 home points, all games (n = 3145, R-squared 0.049) ==
+             variable   coef  ci95_low  ci95_high  p_value
+0       travel_1000km  0.003    -0.090      0.095    0.956
+1  time_zones_crossed -0.012    -0.111      0.086    0.808
+2            eastward -0.020    -0.133      0.094    0.737
+3      altitude_up_km  0.082    -0.058      0.222    0.251
+4    altitude_down_km  0.172     0.043      0.301    0.009
+5       home_strength  0.538     0.400      0.675    0.000
+6       away_strength -0.562    -0.700     -0.423    0.000
+
+== Model B1 home points, outdoor games (n = 2912, R-squared 0.051) ==
+              variable   coef  ci95_low  ci95_high  p_value
+0        travel_1000km  0.001    -0.095      0.097    0.981
+1   time_zones_crossed -0.009    -0.112      0.094    0.862
+2             eastward -0.049    -0.168      0.070    0.421
+3       altitude_up_km  0.069    -0.073      0.210    0.342
+4     altitude_down_km  0.172     0.039      0.306    0.012
+5       cold_below_10c  0.175     0.023      0.327    0.024
+6         hot_30c_plus  0.032    -0.139      0.204    0.710
+7        rain_1mm_plus  0.292     0.038      0.545    0.024
+8      wind_25kmh_plus  0.034    -0.196      0.264    0.771
+9        home_strength  0.561     0.419      0.704    0.000
+10       away_strength -0.540    -0.684     -0.395    0.000
+"""
+
+
+def test_regression_rows_and_labels():
+    reg = ins.parse_regression(REG_FULL)
+    a1, b1 = ins.regression_rows(reg, "A1"), ins.regression_rows(reg, "B1")
+    assert len(a1) == 5 and len(b1) == 9, (len(a1), len(b1))
+    assert "home_strength" not in set(b1["variable"]) and "away_strength" not in set(b1["variable"])
+    assert list(a1["variable"]) == ["travel_1000km", "time_zones_crossed", "eastward",
+                                    "altitude_up_km", "altitude_down_km"]
+    assert a1.set_index("variable").loc["altitude_down_km", "label"] == \
+        "Visitor came down from altitude (per 1,000 m)"
+    assert list(b1[b1["clear"]]["variable"]) == ["altitude_down_km", "cold_below_10c",
+                                                 "rain_1mm_plus"]
+    assert set(ins.REGRESSION_LABELS) >= set(b1["variable"])
+    for label, _, _ in ins.REGRESSION_LABELS.values():     # every label states a unit or base
+        assert "per " in label or "vs " in label, label
+    assert ins.regression_rows(reg, "B2").empty
+
+
+def test_regression_sentence():
+    reg = ins.parse_regression(REG_FULL)
+    assert ins.regression_sentence(reg, "A1") == (
+        "With team strength and season held equal, 1 of 5 conditions has a 95% interval that "
+        "excludes 0: visitor came down from altitude (+0.17 home points per 1,000 m). The model "
+        "as a whole (conditions, team strength and season) explains about 5% of the variation "
+        "in home points (R-squared 0.049, 3,145 games).")
+    b1 = ins.regression_sentence(reg, "B1")
+    assert b1.startswith("With team strength and season held equal, 3 of 9 conditions have a "
+                         "95% interval that excludes 0: visitor came down from altitude"), b1
+    assert "and rain of 1 mm/h and more (+0.29 home points per game)." in b1, b1
+    # nothing clear
+    reg["A1"]["altitude_down_km"] = (0.10, -0.02, 0.22, 0.10)
+    assert "none of the 5 conditions has a 95% interval that excludes 0." in \
+        ins.regression_sentence(reg, "A1")
+    for word in ("cause", "because", "effect", "leads to"):
+        assert word not in b1.lower(), word
+    assert ins.regression_sentence({}, "A1") is None
 
 
 def test_rain_finding():

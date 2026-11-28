@@ -425,16 +425,37 @@ def altitude_detail_markdown(card):
 
 
 # ------------------------------------------------------------------ map and findings
-def map_sentences(distance, reference):
-    """Map card: what the travel query says, then that the map is for orientation."""
-    lines = compare_groups(distance, "distance_band", reference)
-    body = list(lines)
-    if body and body[0].startswith("No clear difference"):
-        body[0] = ("Travel distance shows no clear association with home results: "
-                   + body[0][len("No clear difference: "):])
-    else:
-        body[0] = "Travel distance: " + body[0][0].lower() + body[0][1:]
-    return body + ["The map is for orientation; the comparison is in the Travel tab."]
+def enough_games(games):
+    """Boolean Series: at least MIN_GAMES games, or every row if none reaches
+    MIN_GAMES (a one-season selection, where every team has about 17 home games).
+    Same rule as the gap ranking (TEAM_GAPS.ranked)."""
+    games = games.astype(int)
+    return games >= MIN_GAMES if (games >= MIN_GAMES).any() else games >= 0
+
+
+def map_sentences(stadiums, n=3):
+    """Map card: the stadium-team points with the largest and the smallest home-road
+    gap (at least MIN_GAMES games, see enough_games), then a pointer to the Travel tab.
+    stadiums: MAP_STADIUMS result (stadium, home_team, games, gap)."""
+    if stadiums is None or stadiums.empty:
+        return None
+    ok = stadiums[enough_games(stadiums["games"]) & stadiums["gap"].notna()]
+    ok = ok.sort_values(["gap", "games"], ascending=[False, False])
+    if len(ok) < 2:
+        return [TOO_FEW, "Travel distance itself is compared in the Travel tab."]
+    k = min(n, len(ok) // 2)
+
+    def item(r):
+        return f"{r['stadium']} ({r['home_team']}) {num(r['gap'])}"
+    lines = [f"Largest home-road gap at a stadium: " + "; ".join(item(r) for _, r in
+                                                                ok.head(k).iterrows()) + ".",
+             f"Smallest: " + "; ".join(item(r) for _, r in ok.tail(k).iloc[::-1].iterrows()) + "."]
+    left_out = len(stadiums) - len(ok)
+    if left_out:
+        lines.append(f"{left_out} stadium{'s' if left_out > 1 else ''} with fewer than "
+                     f"{MIN_GAMES} games {'are' if left_out > 1 else 'is'} grey and not "
+                     "compared.")
+    return lines + ["Travel distance itself is compared in the Travel tab."]
 
 
 def first_sentence(lines):
@@ -576,3 +597,67 @@ def findings_headline(by_season, conditions, card):
         else:
             lines.append(card["headline"])
     return lines
+
+
+# ------------------------------------------------------------------ regression chart
+# Condition variables of the regression report, in chart order, with a plain label
+# (unit included) and a short form for the sentence. home_strength, away_strength and
+# the season dummies are left out (different units).
+REGRESSION_LABELS = {
+    "travel_1000km": ("Away travel (per 1,000 km)", "away travel", "per 1,000 km"),
+    "time_zones_crossed": ("Time zones crossed (per zone)", "time zones crossed", "per zone"),
+    "eastward": ("Eastward trip (vs westward or none)", "an eastward trip", None),
+    "altitude_up_km": ("Visitor went up to altitude (per 1,000 m)",
+                       "visitor went up to altitude", "per 1,000 m"),
+    "altitude_down_km": ("Visitor came down from altitude (per 1,000 m)",
+                         "visitor came down from altitude", "per 1,000 m"),
+    "cold_below_10c": ("Cold: below 10 °C (vs other outdoor games)", "cold below 10 °C", None),
+    "hot_30c_plus": ("Heat: 30 °C and above (vs other outdoor games)", "heat of 30 °C and above",
+                     None),
+    "rain_1mm_plus": ("Rain: 1 mm/h and more (vs other outdoor games)",
+                      "rain of 1 mm/h and more", None),
+    "wind_25kmh_plus": ("Wind: 25 km/h and above (vs other outdoor games)",
+                        "wind of 25 km/h and above", None),
+}
+REGRESSION_MODELS = {"A1": "Home points, all games",
+                     "B1": "Home points, outdoor games with weather"}
+
+
+def regression_rows(regression, model):
+    """One row per condition variable of a model (in REGRESSION_LABELS order):
+    variable, label, coef, low, high, p, clear (95% interval excludes 0)."""
+    import pandas as pd
+    rows = []
+    for var, (label, _, _) in REGRESSION_LABELS.items():
+        if var in regression.get(model, {}):
+            coef, low, high, p = regression[model][var]
+            rows.append({"variable": var, "label": label, "coef": coef, "low": low,
+                         "high": high, "p": p, "clear": low > 0 or high < 0})
+    return pd.DataFrame(rows, columns=["variable", "label", "coef", "low", "high", "p", "clear"])
+
+
+def regression_sentence(regression, model):
+    """Sentence above the coefficient chart: which conditions have an interval that
+    excludes 0, and how much the model as a whole explains (R-squared)."""
+    rows = regression_rows(regression, model)
+    if rows.empty:
+        return None
+    clear = rows[rows["clear"]]
+    n_clear, n_all = len(clear), len(rows)
+    if n_clear:
+        items = []
+        for _, r in clear.iterrows():
+            _, short, unit = REGRESSION_LABELS[r["variable"]]
+            items.append(f"{short} ({signed(r['coef'])} home points"
+                         + (f" {unit}" if unit else " per game") + ")")
+        text = (f"With team strength and season held equal, {n_clear} of {n_all} conditions "
+                f"{'has' if n_clear == 1 else 'have'} a 95% interval that excludes 0: "
+                + _join(items) + ".")
+    else:
+        text = (f"With team strength and season held equal, none of the {n_all} conditions "
+                "has a 95% interval that excludes 0.")
+    r2 = regression[model]["r2"]
+    text += (f" The model as a whole (conditions, team strength and season) explains about "
+             f"{r2 * 100:.0f}% of the variation in home points (R-squared {r2:.3f}, "
+             f"{regression[model]['n']:,} games).")
+    return text

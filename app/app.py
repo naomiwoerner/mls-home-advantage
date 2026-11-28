@@ -215,14 +215,6 @@ with tab_findings:
             ("Rain", ins.rain_finding(f_rain, f_out) if f_out is not None else None,
              "Weather (outdoor)", ins.rain_status(f_rain, f_out) if f_out is not None else "few"),
         ]
-        if reg.get("A1"):
-            findings.append((
-                "How much the conditions tell us",
-                f"Single games are hard to predict: conditions, season and team strength "
-                f"together account for about {reg['A1']['r2'] * 100:.0f}% of the variation in "
-                f"home points (R-squared {reg['A1']['r2']:.3f} all games"
-                + (f", {reg['B1']['r2']:.3f} outdoor games with weather" if reg.get("B1") else "")
-                + "; from analysis_regression.py).", None, ("fixed value, all seasons", "gray")))
         for i, (title, text, target, status) in enumerate(findings):
             if not text:
                 continue
@@ -235,6 +227,44 @@ with tab_findings:
                     right.button(f"Open {target.split(' (')[0]}", key=f"go_{i}",
                                  on_click=open_tab, args=(target,), type="secondary")
         st.caption(ins.CAVEAT + " Each finding uses the same rules as the answer card in its tab.")
+
+        # Regression: fixed results of analysis_regression.py (all seasons), not a live query
+        models = [m for m in ins.REGRESSION_MODELS if reg.get(m)]
+        if models:
+            st.markdown("#### With team strength held equal")
+            names = {ins.REGRESSION_MODELS[m]: m for m in models}
+            choice = st.segmented_control("Model", list(names), default=list(names)[0],
+                                          key="reg_model", required=True)
+            model = names.get(choice, models[0])
+            with st.container(border=True, key="regression_card"):
+                sty.badge(("fixed value, all seasons", "gray"))
+                st.markdown("**How much the conditions tell us.** "
+                            + ins.regression_sentence(reg, model))
+            sty.chart_heading(
+                f"Regression coefficients: {ins.REGRESSION_MODELS[model].lower()}",
+                how="Each dot is the change in home points per game that goes with one unit of "
+                    "the condition, with team strength (season points per game of both teams) "
+                    "and season held equal; the line is the 95% interval. Green: the interval "
+                    "excludes 0. Weather terms compare with all other outdoor games.\n\n"
+                    "Not shown: home and away team strength and the season dummies (other "
+                    "units).\n\nCaveats from the report: about 9 condition variables are "
+                    "tested per model, so one can pass p < 0.05 by chance alone. The altitude "
+                    "terms only vary in games with Colorado or Real Salt Lake, so they cannot "
+                    "separate altitude from other traits of these two teams. This is "
+                    "correlation, not causation: rest days, schedule and roster rotation are "
+                    "not controlled for. Fixed values for all seasons 2017–2025 from "
+                    "scripts/analysis_regression.py; the season filter does not change them.")
+            rows = ins.regression_rows(reg, model)
+            sty.show_chart(sty.coefficient_chart(rows), key="regression_chart")
+            with st.expander("Details: regression table (from notes/regression_report.txt)"):
+                sty.show_table(rows.drop(columns=["variable"]).rename(columns={
+                    "label": "Condition", "coef": "Change in home PPG", "low": "Interval from",
+                    "high": "Interval to", "p": "p-value", "clear": "Excludes 0"}),
+                    config={c: st.column_config.NumberColumn(format="%.3f") for c in
+                            ("Change in home PPG", "Interval from", "Interval to", "p-value")})
+                st.caption(f"Model {model}: {reg[model]['n']:,} games, R-squared "
+                           f"{reg[model]['r2']:.3f}. Source: scripts/analysis_regression.py "
+                           "(statsmodels, robust HC1 errors), not a live query.")
 
 
 # ------------------------------------------------------------------ overview
@@ -428,10 +458,8 @@ with tab_weather:
 # ------------------------------------------------------------------ map
 with tab_map:
     stadiums = run_query(q.MAP_STADIUMS, params)
-    map_distance = run_query(q.TRAVEL_DISTANCE, params)
-    sty.answer_card("Where are the stadiums, and how far do teams travel?",
-                    ins.map_sentences(map_distance, selection_ppg) if has_games else None,
-                    scope())
+    sty.answer_card("At which stadiums is the home-road gap largest?",
+                    ins.map_sentences(stadiums) if has_games else None, scope())
     if stadiums.empty:
         no_games()
     else:
@@ -449,12 +477,13 @@ with tab_map:
         else:
             arc_text = "choose a team in the Team explorer to see its away trips"
         st.markdown(f"**Stadiums:** {stadium_text} · **Arcs:** {arc_text}")
-        deck, (gap_lo, gap_hi) = sty.stadium_map(stadiums, trips, explorer_name)
-        st.html(sty.map_legend_html(gap_lo, gap_hi, int(stadiums["games"].max()),
+        deck, gap_edges = sty.stadium_map(stadiums, trips, explorer_name)
+        st.html(sty.map_legend_html(gap_edges, int(stadiums["games"].max()),
                                     explorer_name if show_trips else None))
         st.pydeck_chart(deck, height=560)
         st.caption("Gap at the stadium: home PPG there minus the home team's away PPG in the "
-                   "selected seasons. Hover a circle or arc for details.")
+                   "selected seasons. Colour steps: quarters of the stadiums with enough games. "
+                   "Hover a circle or arc for details.")
         table = stadiums.drop(columns=["stadium_id", "latitude", "longitude"]).rename(columns={
             "stadium": "Stadium", "city": "City", "home_team": "Home team", "games": "Games",
             "home_ppg": "Home PPG", "team_away_ppg": "Team away PPG", "gap": "Gap"})

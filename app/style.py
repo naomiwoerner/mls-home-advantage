@@ -18,7 +18,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from insights import BADGES, MIN_GAMES, band_label, card_markdown
+from insights import BADGES, MIN_GAMES, band_label, card_markdown, enough_games, num
 
 ACCENT = HOME = "#1F6F4A"
 AWAY = "#D9734E"
@@ -544,46 +544,62 @@ def _rgb(hex_color, alpha=255):
     return [int(h[i:i + 2], 16) for i in (0, 2, 4)] + [alpha]
 
 
-GAP_LIGHT = "#CFE3D8"      # single-hue scale: light green (small gap) -> ACCENT (large gap)
+# Four green steps for the gap at a stadium (quartiles), light to dark. The lightest
+# step is 1.5:1 against the light basemap, so every circle also has a dark outline.
+GAP_STEPS = ["#B4D8C0", "#76B48C", "#3A8A5A", "#174F34"]
 
 
-def gap_color(gap, lo, hi):
-    """Color on the light-green -> accent scale for a home-road gap in [lo, hi]."""
-    t = 0.0 if hi <= lo else min(1.0, max(0.0, (gap - lo) / (hi - lo)))
-    a, b = _rgb(GAP_LIGHT), _rgb(ACCENT)
-    return [round(a[i] + (b[i] - a[i]) * t) for i in range(3)] + [230]
+def gap_edges(gaps):
+    """Five edges of the four colour steps: min, quartiles, max of the gaps."""
+    g = pd.Series(gaps, dtype=float).dropna()
+    if g.empty:
+        return [0.0, 0.25, 0.5, 0.75, 1.0]
+    return [float(g.min())] + [float(g.quantile(q)) for q in (0.25, 0.5, 0.75)] + [float(g.max())]
+
+
+def gap_step(gap, edges):
+    """Index 0-3 of the colour step for a gap (upper edges inclusive)."""
+    for i, upper in enumerate(edges[1:4]):
+        if gap <= upper:
+            return i
+    return 3
+
+
+def gap_color(gap, edges):
+    return _rgb(GAP_STEPS[gap_step(gap, edges)], 235)
 
 
 TIP_FIELDS = ["title", "line1", "line2", "line3"]
 
 
 def map_radius(games):
-    """Circle radius in pixels for a stadium with this many games (map and legend)."""
-    return 3 + float(games) ** 0.5 * 1.3
+    """Circle radius in pixels for a stadium with this many games (map and legend).
+    Kept small so neighbouring stadiums (New York/New Jersey, Los Angeles) separate."""
+    return 2.5 + float(games) ** 0.5 * 0.85
 
 
 def stadium_map(stadiums, trips=None, team=None):
     """pydeck map: stadiums sized by games and colored by the home team's gap at that
-    stadium (grey for fewer than MIN_GAMES games); optional away-trip arcs of one team.
-    Returns (deck, (lo, hi)) with the gap range used for the color scale.
+    stadium in four steps (quartiles of the stadiums with enough games; grey for fewer
+    than MIN_GAMES games, see insights.enough_games); optional away-trip arcs of one team.
+    Returns (deck, edges) with the five edges of the colour steps.
     Basemap: Carto 'light' tiles, which need no API key.
     Tooltips: Streamlit inserts field values as plain text, so the HTML is in the
     template and every layer has the same plain-text fields (TIP_FIELDS)."""
     import pydeck as pdk
 
     data = stadiums.copy()
-    data["few"] = (data["games"] < MIN_GAMES) | data["gap"].isna()
-    big = data[~data["few"]]
-    lo, hi = (float(big["gap"].min()), float(big["gap"].max())) if not big.empty else (0.0, 1.0)
+    data["few"] = ~enough_games(data["games"]) | data["gap"].isna()
+    edges = gap_edges(data.loc[~data["few"], "gap"])
     data["color"] = data.apply(lambda r: _rgb(NEUTRAL, 200) if r["few"]
-                               else gap_color(float(r["gap"]), lo, hi), axis=1)
+                               else gap_color(float(r["gap"]), edges), axis=1)
     data["radius"] = data["games"].map(map_radius)
     data["title"] = data["stadium"] + ", " + data["city"]
     data["line1"] = "Home team: " + data["home_team"]
     data["line2"] = data.apply(lambda r: f"Games: {int(r['games']):,} · home PPG "
                                          f"{r['home_ppg']:.2f}", axis=1)
     data["line3"] = data.apply(lambda r: "Few games: gap not compared" if r["few"]
-                               else f"Home-road gap at this stadium: {r['gap']:.2f}", axis=1)
+                               else f"Home-road gap at this stadium: {num(r['gap'])}", axis=1)
     layers = [pdk.Layer(
         "ScatterplotLayer", data=data[["longitude", "latitude", "radius", "color"] + TIP_FIELDS],
         get_position=["longitude", "latitude"], get_radius="radius", radius_units="'pixels'",
@@ -618,18 +634,20 @@ def stadium_map(stadiums, trips=None, team=None):
 
     deck = pdk.Deck(
         layers=layers, map_provider="carto", map_style="light",
-        initial_view_state=pdk.ViewState(latitude=39.5, longitude=-95.5, zoom=3.15),
+        # US and Canada: Vancouver to Montréal and Miami in view, most of Mexico out
+        initial_view_state=pdk.ViewState(latitude=38.6, longitude=-97.0, zoom=3.4),
         tooltip={"html": "<b>{title}</b><br/>{line1}<br/>{line2}<br/>{line3}",
                  "style": {"backgroundColor": "white", "color": TEXT, "fontFamily": FONT,
                            "fontSize": "13px", "lineHeight": "1.4", "padding": "8px 10px",
                            "borderRadius": "6px", "maxWidth": "280px",
                            "boxShadow": "0 1px 4px rgba(0,0,0,0.18)"}})
-    return deck, (lo, hi)
+    return deck, edges
 
 
-def map_legend_html(lo, hi, max_games, team=None):
-    """Compact legend above the map: gap gradient, grey 'few games' dot, three circle
-    sizes (same formula as the map) and, with arcs, the trip line and home base dot."""
+def map_legend_html(edges, max_games, team=None):
+    """Compact legend above the map: the four gap steps with their ranges, grey 'few
+    games' dot, three circle sizes (same formula as the map) and, with arcs, the trip
+    line and home base dot."""
     sizes = [g for g in (10, 50, 100, 150) if g <= max(max_games, 10)]
     sizes = sorted({sizes[0], sizes[len(sizes) // 2], sizes[-1]})
     circles = "".join(
@@ -639,10 +657,11 @@ def map_legend_html(lo, hi, max_games, team=None):
         f'border:1px solid {REFERENCE}"></span>{g} games</span>' for g in sizes)
     item = 'display:inline-flex;align-items:center;gap:6px;margin-right:18px'
     parts = [
-        f'<span style="{item}">Gap at the stadium <span>{lo:.2f}</span>'
-        f'<span style="display:inline-block;width:90px;height:10px;border-radius:3px;'
-        f'background:linear-gradient(90deg,{GAP_LIGHT},{ACCENT})"></span>'
-        f'<span>{hi:.2f}</span></span>',
+        f'<span style="{item}">Gap at the stadium:</span>' + "".join(
+            f'<span style="{item};margin-right:12px"><span style="display:inline-block;'
+            f'width:12px;height:12px;border-radius:50%;background:{GAP_STEPS[i]};'
+            f'border:1px solid {REFERENCE}"></span>{num(edges[i])} to {num(edges[i + 1])}</span>'
+            for i in range(4)),
         f'<span style="{item}"><span style="display:inline-block;width:12px;height:12px;'
         f'border-radius:50%;background:{NEUTRAL}"></span>fewer than {MIN_GAMES} games '
         '(gap not compared)</span>',
@@ -659,3 +678,37 @@ def map_legend_html(lo, hi, max_games, team=None):
     return (f'<div style="font-family:{FONT};font-size:13px;color:{TEXT};display:flex;'
             f'flex-wrap:wrap;align-items:center;row-gap:6px;margin:2px 0 6px 0">'
             + "".join(parts) + "</div>")
+
+
+# ------------------------------------------------------------------ regression chart
+def coefficient_chart(rows):
+    """Regression coefficients (insights.regression_rows) in the dot-chart style: a dot
+    for the coefficient, a rule for the 95% interval, a dashed line at 0. Accent where
+    the interval excludes 0, grey otherwise."""
+    data = rows.copy()
+    data["value"] = data["coef"].map(lambda v: num(v, "+.2f"))
+    lo = min(float(data["low"].min()), 0.0) - 0.05
+    hi = max(float(data["high"].max()), 0.0) + 0.05
+    scale = alt.Scale(domain=[lo, hi], nice=False, zero=False)
+    ticks = [t / 10 for t in range(math.ceil(lo * 10), math.floor(hi * 10) + 1)]
+    axis = alt.Axis(format="+.1f", values=ticks)
+    y = alt.Y("label:N", sort=list(data["label"]), title=None,
+              axis=alt.Axis(labelLimit=320, grid=False, ticks=False))
+    color = alt.condition("datum.clear", alt.value(ACCENT), alt.value(NEUTRAL))
+    tooltip = [alt.Tooltip("label:N", title="Condition"),
+               alt.Tooltip("coef:Q", title="Change in home PPG", format="+.3f"),
+               alt.Tooltip("low:Q", title="Interval from", format="+.3f"),
+               alt.Tooltip("high:Q", title="Interval to", format="+.3f"),
+               alt.Tooltip("p:Q", title="p-value", format=".3f")]
+    base = alt.Chart(data).encode(y=y)
+    rules = base.mark_rule(strokeWidth=2.5).encode(
+        x=alt.X("low:Q", scale=scale, axis=axis,
+                title="Change in home points per game (95% interval)"),
+        x2="high:Q", color=color, tooltip=tooltip)
+    dots = base.mark_point(filled=True, size=150, opacity=1).encode(
+        x=alt.X("coef:Q", scale=scale), color=color, tooltip=tooltip)
+    labels = base.mark_text(align="left", dx=12).encode(x=alt.datum(hi), text="value:N")
+    zero = alt.Chart(pd.DataFrame({"x": [0.0]})).mark_rule(
+        color=REFERENCE, strokeDash=[5, 4], strokeWidth=1.5).encode(x="x:Q")
+    return alt.layer(rules, zero, dots, labels).properties(
+        height=alt.Step(ROW_HEIGHT), padding={"left": 5, "top": 5, "right": 70, "bottom": 5})
