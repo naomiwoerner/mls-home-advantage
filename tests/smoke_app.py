@@ -23,6 +23,7 @@ COMBINATIONS = [
     ("host Seattle Sounders FC", (2017, 2025), "Seattle Sounders FC"),
     ("San Diego FC 2017-2019", (2017, 2019), "San Diego FC"),
     ("host Austin FC", (2017, 2025), "Austin FC"),
+    ("host Atlanta United FC", (2017, 2025), "Atlanta United FC"),
 ]
 WEATHER = ["Temperature", "Rain", "Wind"]
 CAVEAT = "This is an association in the data, not proof of cause."
@@ -47,7 +48,7 @@ EXPECTED = {
     ("host Colorado Rapids", "Team explorer", "Home PPG"): "1.61",
     ("host Colorado Rapids", "Team explorer", "Away PPG"): "0.64",
     ("host Colorado Rapids", "Team explorer", "Home-road gap"): "0.97",
-    ("host Colorado Rapids", "Team explorer", "Gap rank"): "1 of 30",
+    ("host Colorado Rapids", "Team explorer", "Gap rank"): "1 of 29",
 }
 # Weather tab: one caption line instead of the four tiles (start of the line)
 WEATHER_LINE = {
@@ -55,6 +56,11 @@ WEATHER_LINE = {
                               "kickoff temperature 20.8 °C · 414 games with rain",
     "2024 only": "459 outdoor games",
 }
+# Overview trend card (start of the text). Atlanta: the last value is negative.
+TREND = {"host Atlanta United FC": (
+    "Atlanta United FC earned 2.12 points per game at home in 2017 and 1.18 in 2025 (0.94 "
+    "lower). Home minus visitors (points per game in the same games) went from 1.41 to "
+    "\u22120.18 (visitors earned more points than Atlanta United FC in those games).")}
 # Selection banner under the title: a grey pill for all teams, bold text in the
 # bordered banner for one host team
 BANNER = {
@@ -148,6 +154,9 @@ def main(verbose):
                 if not any(v.startswith("**In short:** ") for v in f_md) or n_badges != n_cards:
                     fail(f"{name}: findings headline missing or {n_badges} badges for "
                          f"{n_cards} cards")
+                if name in TREND and not any(m.value.startswith(TREND[name])
+                                             for m in at.tabs[1].markdown):
+                    fail(f"{name}: overview trend card does not start with {TREND[name]!r}")
                 infos = [i.value for i in at.info]
                 if name in NO_GAMES_TABS and len(infos) != NO_GAMES_TABS[name]:
                     fail(f"{name}: {len(infos)} 'no games' boxes, expected {NO_GAMES_TABS[name]}")
@@ -171,11 +180,25 @@ def main(verbose):
     else:
         found = {label: value for tab, label, value in metrics_by_tab(at) if tab == "Team explorer"}
         want = {"Games": "238", "Home PPG": "1.61", "Away PPG": "0.64", "Home-road gap": "0.97",
-                "Gap rank": "1 of 30"}
+                "Gap rank": "1 of 29"}
         if found != want:
             fail(f"explorer Colorado Rapids: {found}, expected {want}")
         else:
             print(f"OK    explorer Colorado Rapids (picked in the tab): {found}")
+    # Few-games rule: San Diego FC (17 home games) is not ranked and marked in both charts
+    at = run((2017, 2025), "All teams")
+    at.selectbox(key="explorer_team").set_value("San Diego FC").run()
+    found = {label: value for tab, label, value in metrics_by_tab(at) if tab == "Team explorer"}
+    charts = at.tabs[7].get("vega_lite_chart")
+    marked = sum(any(b"few games, not ranked" in d.data.data and b"San Diego FC" in d.data.data
+                     for d in c.proto.datasets) for c in charts)
+    if at.exception or found.get("Gap rank") != "\u2013" or marked != 2:
+        fail(f"few games: San Diego FC gap rank {found.get('Gap rank')!r}, marked in {marked} "
+             "charts (expected '\u2013' and 2)")
+    else:
+        print(f"OK    San Diego FC not ranked (gap rank '\u2013', gap {found.get('Home-road gap')}), "
+              f"'few games' in scatter and ranking")
+
     # Banner button "Show all teams" resets the host team
     at = run((2017, 2025), "Austin FC")
     at.button(key="banner_reset").click().run()

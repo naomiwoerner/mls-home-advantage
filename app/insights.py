@@ -184,10 +184,14 @@ def trend_sentences(by_season, host=None):
     if by_season is None or by_season.empty:
         return None
     first, last = by_season.iloc[0], by_season.iloc[-1]
+    # a negative last value: say plainly who earned more
+    neg = "" if float(last["home_road_gap"]) >= 0 else (
+        " (away teams earned more points than home teams in those games)" if host is None
+        else f" (visitors earned more points than {host} in those games)")
     if len(by_season) == 1:
         return [f"In {int(first['season'])}, {who} earned {first['home_ppg']:.2f} points "
                 f"per game{at_home} and {visitors} {first['away_ppg']:.2f} "
-                f"({gap_name} {num(first['home_road_gap'])})."]
+                f"({gap_name} {num(first['home_road_gap'])}){neg}."]
     f_s, l_s = int(first["season"]), int(last["season"])
     change = float(last["home_ppg"]) - float(first["home_ppg"])
     direction = ("lower" if change < 0 else "higher") if abs(change) >= 0.005 else "the same"
@@ -196,10 +200,10 @@ def trend_sentences(by_season, host=None):
              + ("." if direction == "the same" else f" ({abs(change):.2f} {direction}).")]
     if host is None:
         lines.append(f"The home-road gap (home minus away points per game) went from "
-                     f"{num(first['home_road_gap'])} to {num(last['home_road_gap'])}.")
+                     f"{num(first['home_road_gap'])} to {num(last['home_road_gap'])}{neg}.")
     else:
         lines.append(f"Home minus visitors (points per game in the same games) went from "
-                     f"{num(first['home_road_gap'])} to {num(last['home_road_gap'])}.")
+                     f"{num(first['home_road_gap'])} to {num(last['home_road_gap'])}{neg}.")
     if f_s < 2020 < l_s:
         lines.append("Seasons 2020 and 2021 are not in the data.")
     return lines

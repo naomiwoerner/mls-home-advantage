@@ -151,7 +151,11 @@ def test_trend_sentences():
     assert "home-road gap" not in " ".join(host)
     assert ins.trend_sentences(df.iloc[0:0]) is None
     neg = ins.trend_sentences(df.assign(home_road_gap=[0.30, 0.10, -0.18]), host="Atlanta United FC")
-    assert neg[1].endswith("went from 0.30 to \u22120.18."), neg
+    assert neg[1].endswith("went from 0.30 to \u22120.18 (visitors earned more points than "
+                           "Atlanta United FC in those games)."), neg
+    allneg = ins.trend_sentences(df.assign(home_road_gap=[0.30, 0.10, -0.18]))
+    assert allneg[1].endswith("(away teams earned more points than home teams in those games)."), allneg
+    assert "earned more points than" not in " ".join(ins.trend_sentences(df))
 
 
 REPORT = """== Model A1 home points, all games (n = 3145, R-squared 0.049) ==
@@ -222,6 +226,16 @@ def test_altitude_card_all_seasons_shape():
     assert detail.index("**Check with team strength controlled**") \
         < detail.index("**Possible explanations**") < detail.index(":gray["), detail
     assert card["status"] == "none" and card["facts"]["away_rank"] == 3
+
+
+def test_altitude_ranks_count_ranked_teams_only():
+    gaps, visits, league = altitude_inputs()
+    extra = gaps.iloc[[2]].assign(team_name="San Diego FC", gap_rank=None, away_rank=None,
+                                  home_road_gap=-0.65)
+    g = pd.concat([gaps.assign(ranked=True), extra.assign(ranked=False)], ignore_index=True)
+    card = ins.altitude_card(g, visits, league)
+    assert card["bullets"][0].startswith("Colorado: home-road gap 0.97 (rank 1 of 3);"), card
+    assert card["facts"]["n_teams"] == 3
 
 
 def test_altitude_headline_rules():

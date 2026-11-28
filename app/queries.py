@@ -19,6 +19,7 @@ Shared measures per group:
     lies above or below the average (app/insights.py), so rounding cannot flip
     a borderline group.
 """
+from insights import MIN_GAMES   # fixed constant (30), not user input
 
 # Games that pass the sidebar filters. Used as the first CTE of each query.
 FILTERED = """
@@ -126,7 +127,11 @@ ORDER BY 1"""
 
 # Home-road gap per team for the selected seasons (team filter not applied:
 # the point is to compare all teams). Like q2_altitude_teams in sql/queries.sql.
-TEAM_GAPS = """
+# Ranks count only teams with at least MIN_GAMES home games (ranked = true); teams
+# with fewer (e.g. San Diego FC, 17 home games in 2025) get no rank and sort last.
+# In a one-season selection every team has about 17 home games, so then no team
+# reaches MIN_GAMES and all teams are ranked.
+TEAM_GAPS = f"""
 WITH seasons AS (
     SELECT * FROM game_analysis
     WHERE season BETWEEN %(season_from)s AND %(season_to)s
@@ -145,25 +150,35 @@ per_team AS (
            AVG(points)                                 AS all_ppg
     FROM team_games
     GROUP BY team_id
+),
+flagged AS (
+    SELECT *,
+           home_games >= {MIN_GAMES} OR MAX(home_games) OVER () < {MIN_GAMES} AS ranked
+    FROM per_team
 )
-SELECT RANK() OVER (ORDER BY p.home_ppg - p.away_ppg DESC)       AS gap_rank,
+SELECT CASE WHEN p.ranked THEN RANK() OVER (PARTITION BY p.ranked
+                                            ORDER BY p.home_ppg - p.away_ppg DESC) END
+                                                                 AS gap_rank,
        t.team_id,
        t.team_name,
+       p.ranked,
        p.home_games,
        p.home_games + p.away_games                               AS games,
        ROUND(p.home_ppg, 2)                                      AS home_ppg,
        ROUND(p.away_ppg, 2)                                      AS away_ppg,
        ROUND(p.home_ppg - p.away_ppg, 2)                         AS home_road_gap,
        ROUND(p.all_ppg, 2)                                       AS all_ppg,
-       RANK() OVER (ORDER BY p.away_ppg DESC)                    AS away_rank,
+       CASE WHEN p.ranked THEN RANK() OVER (PARTITION BY p.ranked
+                                            ORDER BY p.away_ppg DESC) END AS away_rank,
        ROUND(MAX(s.elevation_m))                                 AS home_elevation_m
-FROM per_team p
+FROM flagged p
 JOIN team t ON t.team_id = p.team_id
 LEFT JOIN team_home_base b ON b.team_id = p.team_id
                           AND b.season BETWEEN %(season_from)s AND %(season_to)s
 LEFT JOIN stadium s ON s.stadium_id = b.base_stadium_id
-GROUP BY t.team_id, t.team_name, p.home_games, p.away_games, p.home_ppg, p.away_ppg, p.all_ppg
-ORDER BY gap_rank, t.team_name"""
+GROUP BY t.team_id, t.team_name, p.ranked, p.home_games, p.away_games, p.home_ppg, p.away_ppg,
+         p.all_ppg
+ORDER BY p.ranked DESC, p.home_ppg - p.away_ppg DESC, t.team_name"""
 
 # Games with a large altitude difference, by altitude team and side, for the
 # altitude answer card. Run with team = NULL: the card always uses all teams.
