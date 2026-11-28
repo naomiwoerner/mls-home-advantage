@@ -115,7 +115,12 @@ def test_trend_sentences():
     assert lines[2] == "Seasons 2020 and 2021 are not in the data."
     one = ins.trend_sentences(df.iloc[[2]], host="Seattle Sounders FC")
     assert one == ["In 2025, Seattle Sounders FC earned 1.56 points per game at home and its "
-                   "visitors 1.18, a home-road gap of 0.38."], one
+                   "visitors 1.18 (home minus visitors 0.38)."], one
+    host = ins.trend_sentences(df, host="Colorado Rapids")
+    assert host[0].startswith("Colorado Rapids earned 1.91 points per game at home in 2017"), host
+    assert host[1] == ("Home minus visitors (points per game in the same games) went from 1.06 "
+                       "to 0.38."), host
+    assert "home-road gap" not in " ".join(host)
     assert ins.trend_sentences(df.iloc[0:0]) is None
 
 
@@ -163,10 +168,12 @@ def test_altitude_card_all_seasons_shape():
     assert "mostly" not in f and "because" not in f.lower()
     assert card["explanations"][0].startswith("Team strength: Colorado's overall results in these "
                                               "seasons were below the league level (1.12"), card
-    assert "+0.17 per 1,000 m" in card["explanations"][2], card
+    assert len(card["explanations"]) == 2, card       # regression is a check, not an explanation
+    assert card["check"][0].startswith("home points are +0.17 per 1,000 m"), card
     assert card["caveat"][-1] == ins.CAVEAT
     md = ins.altitude_markdown(card)
-    assert md.index("**Possible explanations**") > md.index("Sea-level teams")
+    assert md.index("Sea-level teams") < md.index("**Check with team strength controlled**") \
+        < md.index("**Possible explanations**"), md
 
 
 def test_altitude_card_other_rank_strength_and_few_games():
@@ -175,7 +182,38 @@ def test_altitude_card_other_rank_strength_and_few_games():
     assert f.startswith("Colorado's home-road gap is 0.97 (rank 2 of 3)."), f
     assert "at Colorado 1.65 in 16 games (too few games to compare)" in f, f
     assert "were above the league level (1.47" in card["explanations"][0], card
-    assert len(card["explanations"]) == 2   # no regression report given
+    assert len(card["explanations"]) == 2 and card["check"] == []   # no regression report
+    assert "**Check" not in ins.altitude_markdown(card)
+
+
+def test_map_sentences():
+    df = groups(("1: <500 km", 355, 1.70, 0.14), ("2: 500-1,500 km", 1318, 1.71, 0.07))
+    df = df.rename(columns={"band": "distance_band"})
+    lines = ins.map_sentences(df, 1.72)
+    assert lines[0] == ("Travel distance shows no clear association with home results: both "
+                        "groups are within 0.02 points of the average (1.72)."), lines
+    assert lines[-2].startswith("The map is for orientation") and lines[-1] == ins.CAVEAT
+    other = ins.map_sentences(groups(("1: a", 500, 2.2, 0.1), ("2: b", 500, 1.72, 0.1)).rename(
+        columns={"band": "distance_band"}), 1.7)
+    assert other[0].startswith("Travel distance: higher than average: a, 2.20"), other
+
+
+def test_rain_finding():
+    df = groups(("1: dry (0 mm/h)", 2498, 1.71, 0.05), ("3: rain (1 mm/h and more)", 104, 1.97, 0.25))
+    df["ppg_exact"], df["ci_exact"] = [1.7105, 1.9712], [0.0499, 0.2490]
+    assert ins.rain_finding(df, 1.7174) == (
+        "Outdoor games with rain of 1 mm/h and more: 1.97 home points per game in 104 games, "
+        "higher than the outdoor average (1.72), but only just.")
+    assert ins.rain_finding(df.iloc[[0]], 1.72) is None
+
+
+def test_altitude_finding():
+    card = ins.altitude_card(*altitude_inputs())
+    text = ins.altitude_finding(card)
+    assert text.startswith("Colorado has the largest home-road gap (0.97, rank 1 of 3); its home "
+                           "PPG (1.61) is below the league home average (1.72)"), text
+    assert ". " not in text and text.endswith("."), text    # one sentence
+    assert ins.altitude_finding(None) is None
 
 
 if __name__ == "__main__":

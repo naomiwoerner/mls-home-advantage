@@ -165,7 +165,7 @@ def column_config(table):
             config[col] = st.column_config.NumberColumn(format="%d")
         elif col in COUNT_COLUMNS or "km" in col or col.endswith(" m"):
             config[col] = st.column_config.NumberColumn(format="%,d")
-        elif any(k in col for k in ("PPG", "Goal diff", "± 95", "gap", "Gap", "change",
+        elif any(k in col for k in ("PPG", "Goal diff", "± 95", "gap", "Gap", "change", "minus",
                                     "Interval")):   # before "%": "± 95%" is a PPG value
             config[col] = st.column_config.NumberColumn(format="%.2f")
         elif col.endswith("%"):
@@ -215,7 +215,7 @@ def answer_card(question, lines, scope):
 
 # ------------------------------------------------------------------ season chart
 def season_chart(df, title, home_label="Home team", away_label="Away team", band=True,
-                 height=CHART_HEIGHT):
+                 height=CHART_HEIGHT, gap_label="Home-road gap"):
     """Home and away PPG by season on a numeric year axis. The periods before and
     after 2020-21 are separate line segments (no line from 2019 to 2022); the area
     between home and away is shaded. df: season, home_ppg, away_ppg, games,
@@ -238,7 +238,7 @@ def season_chart(df, title, home_label="Home team", away_label="Away team", band
                                                             range=[HOME, AWAY]))
     tooltip = [alt.Tooltip("season:Q", title="Season", format="d"),
                alt.Tooltip("side:N", title=""), alt.Tooltip("ppg:Q", title="PPG", format=".2f"),
-               alt.Tooltip("home_road_gap:Q", title="Home-road gap", format=".2f"),
+               alt.Tooltip("home_road_gap:Q", title=gap_label, format=".2f"),
                alt.Tooltip("games:Q", title="Games", format=",")]
     layers = []
     if band:
@@ -384,3 +384,74 @@ def home_away_dumbbell(rows, title):
     return alt.layer(rule, dots, labels).properties(
         title=title, height=alt.Step(ROW_HEIGHT),
         padding={"left": 5, "top": 5, "right": 90, "bottom": 5})
+
+
+# ------------------------------------------------------------------ map (pydeck)
+def _rgb(hex_color, alpha=255):
+    h = hex_color.lstrip("#")
+    return [int(h[i:i + 2], 16) for i in (0, 2, 4)] + [alpha]
+
+
+GAP_LIGHT = "#CFE3D8"      # single-hue scale: light green (small gap) -> ACCENT (large gap)
+
+
+def gap_color(gap, lo, hi):
+    """Color on the light-green -> accent scale for a home-road gap in [lo, hi]."""
+    t = 0.0 if hi <= lo else min(1.0, max(0.0, (gap - lo) / (hi - lo)))
+    a, b = _rgb(GAP_LIGHT), _rgb(ACCENT)
+    return [round(a[i] + (b[i] - a[i]) * t) for i in range(3)] + [230]
+
+
+def stadium_map(stadiums, trips=None, team=None):
+    """pydeck map: stadiums sized by games and colored by the home team's gap at that
+    stadium (grey for fewer than MIN_GAMES games); optional away-trip arcs of one team.
+    Returns (deck, (lo, hi)) with the gap range used for the color scale.
+    Basemap: Carto 'light' tiles, which need no API key."""
+    import pydeck as pdk
+
+    data = stadiums.copy()
+    data["few"] = data["games"] < MIN_GAMES
+    big = data[~data["few"]]
+    lo, hi = (float(big["gap"].min()), float(big["gap"].max())) if not big.empty else (0.0, 1.0)
+    data["color"] = data.apply(lambda r: _rgb(NEUTRAL, 200) if r["few"] or pd.isna(r["gap"])
+                               else gap_color(float(r["gap"]), lo, hi), axis=1)
+    data["radius"] = 3 + data["games"].astype(float) ** 0.5 * 1.3
+    data["tip"] = data.apply(
+        lambda r: f"<b>{r['stadium']}</b>, {r['city']}<br/>Home team: {r['home_team']}<br/>"
+                  f"Games: {int(r['games']):,}<br/>Home PPG: {r['home_ppg']:.2f}<br/>"
+                  + ("Few games: gap not compared" if r["few"] or pd.isna(r["gap"]) else
+                     f"Home-road gap: {r['gap']:.2f}"), axis=1)
+    layers = [pdk.Layer(
+        "ScatterplotLayer", data=data[["longitude", "latitude", "radius", "color", "tip"]],
+        get_position=["longitude", "latitude"], get_radius="radius", radius_units="'pixels'",
+        get_fill_color="color", get_line_color=_rgb(TEXT, 160), line_width_min_pixels=1,
+        stroked=True, pickable=True)]
+
+    if trips is not None and not trips.empty:
+        arcs = trips.copy()
+        arcs["width"] = 1 + arcs["trips"].astype(float) * 0.7
+        arcs["tip"] = arcs.apply(
+            lambda r: f"<b>{team} at {r['destination']}</b>, {r['destination_city']}<br/>"
+                      f"Trips: {int(r['trips'])}<br/>Average distance: {r['avg_km']:,.0f} km<br/>"
+                      f"Away PPG there: {r['away_ppg']:.2f}<br/>From: {r['origin']}", axis=1)
+        layers.append(pdk.Layer(
+            "ArcLayer", data=arcs[["origin_lon", "origin_lat", "dest_lon", "dest_lat", "width",
+                                   "tip"]],
+            get_source_position=["origin_lon", "origin_lat"],
+            get_target_position=["dest_lon", "dest_lat"],
+            get_source_color=_rgb(AWAY, 220), get_target_color=_rgb(AWAY, 220),
+            get_width="width", width_units="'pixels'", great_circle=False, pickable=True))
+        bases = arcs.drop_duplicates(["origin_lon", "origin_lat"]).assign(
+            tip=lambda d: f"<b>{team}</b> home base: " + d["origin"])
+        layers.append(pdk.Layer(
+            "ScatterplotLayer", data=bases[["origin_lon", "origin_lat", "tip"]],
+            get_position=["origin_lon", "origin_lat"], get_radius=9, radius_units="'pixels'",
+            get_fill_color=_rgb(HIGHLIGHT), get_line_color=_rgb(TEXT), line_width_min_pixels=2,
+            stroked=True, pickable=True))
+
+    deck = pdk.Deck(
+        layers=layers, map_provider="carto", map_style="light",
+        initial_view_state=pdk.ViewState(latitude=39.5, longitude=-95.5, zoom=3.15),
+        tooltip={"html": "{tip}", "style": {"backgroundColor": "white", "color": TEXT,
+                                            "fontSize": "13px"}})
+    return deck, (lo, hi)

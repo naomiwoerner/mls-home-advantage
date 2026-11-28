@@ -1,13 +1,14 @@
 """
 Scripted smoke test of the Streamlit app with streamlit.testing.v1.AppTest.
-Needs READONLY_DATABASE_URL in .env (runs the real queries over the read-only
-login). Run from the project folder:
-    python3 tests/smoke_app.py           # summary per filter combination
-    python3 tests/smoke_app.py --verbose # also print every answer card and metric
+It runs the real queries against the live database (Supabase) with the
+read-only login, so it needs READONLY_DATABASE_URL in .env. Run from the
+project folder:
+    python3 tests/smoke_app.py           # one line per filter combination
+    python3 tests/smoke_app.py --verbose # also every metric (per tab) and card
 
-For each combination it checks that the app runs without an exception and
-prints the metrics and answer-card text, so they can be compared with
-notes/step8_changes.md.
+For each combination it checks that the app runs without an exception and that
+a few key numbers match the expected values (EXPECTED below, the values in
+notes/step7_changes.md and notes/step8_changes.md).
 """
 import sys
 from pathlib import Path
@@ -24,6 +25,31 @@ COMBINATIONS = [
 ]
 WEATHER = ["Temperature", "Rain", "Wind"]
 
+# (combination, tab label, metric label) -> expected value as shown
+EXPECTED = {
+    ("all seasons, all teams", "Overview", "Games"): "3,145",
+    ("all seasons, all teams", "Overview", "Home PPG"): "1.72",
+    ("all seasons, all teams", "Overview", "Away PPG"): "1.03",
+    ("all seasons, all teams", "Overview", "Home-road gap"): "0.68",
+    ("all seasons, all teams", "Weather (outdoor)", "Outdoor games"): "2,912",
+    ("2024 only", "Overview", "Games"): "493",
+    ("2024 only", "Overview", "Home PPG"): "1.59",
+    ("2024 only", "Weather (outdoor)", "Games with rain"): "69",
+    ("host Colorado Rapids", "Overview", "Games"): "119",
+    ("host Colorado Rapids", "Overview", "Home PPG"): "1.61",
+    ("host Colorado Rapids", "Team explorer", "Games"): "238",
+    ("host Colorado Rapids", "Team explorer", "Home PPG"): "1.61",
+    ("host Colorado Rapids", "Team explorer", "Away PPG"): "0.64",
+    ("host Colorado Rapids", "Team explorer", "Home-road gap"): "0.97",
+    ("host Colorado Rapids", "Team explorer", "Gap rank"): "1 of 30",
+}
+# San Diego FC 2017-2019 has no games: every tab except Findings (all teams) shows
+# "No games match".
+NO_GAMES_TABS = {"San Diego FC 2017-2019": 7}
+# Labels that must (not) appear in the Overview metrics
+OVERVIEW_GAP_LABEL = {"all seasons, all teams": "Home-road gap",
+                      "host Colorado Rapids": "Home minus visitors"}
+
 
 def run(seasons, team, measure=None):
     at = AppTest.from_file(APP, default_timeout=120)
@@ -37,46 +63,86 @@ def run(seasons, team, measure=None):
     return at
 
 
-def texts(at):
-    cards = [m.value for m in at.markdown
-             if any(k in m.value for k in ("average", "Too few", "Home teams earned", "In 20"))]
-    metrics = {m.label: m.value for m in at.metric}
-    infos = [i.value for i in at.info]
-    return cards, metrics, infos
+def metrics_by_tab(at):
+    """[(tab label, metric label, value), ...] in page order."""
+    return [(tab.label, m.label, m.value) for tab in at.tabs for m in tab.metric]
+
+
+def cards(at):
+    keys = ("average", "Too few", "earned", "In 20")
+    return [(tab.label, m.value) for tab in at.tabs for m in tab.markdown
+            if any(k in m.value for k in keys)]
 
 
 def main(verbose):
     failures = 0
+
+    def fail(msg):
+        nonlocal failures
+        failures += 1
+        print(f"FAIL  {msg}")
+
     for name, seasons, team in COMBINATIONS:
         for measure in WEATHER:
             at = run(seasons, team, measure)
             if at.exception:
-                failures += 1
-                print(f"FAIL  {name} / {measure}: {at.exception[0].message}")
+                fail(f"{name} / {measure}: {at.exception[0].message}")
                 continue
-            cards, metrics, infos = texts(at)
-            if measure == "Temperature" or verbose:
-                print(f"OK    {name} / {measure}: {len(cards)} cards, {len(at.metric)} metrics, "
-                      f"{len(infos)} info boxes")
+            metrics = metrics_by_tab(at)
+            found = {(tab, label): value for tab, label, value in metrics}
+            if measure == "Temperature":
+                for (combo, tab, label), want in EXPECTED.items():
+                    if combo == name and found.get((tab, label)) != want:
+                        fail(f"{name}: {tab} / {label} is {found.get((tab, label))}, expected {want}")
+                if name in OVERVIEW_GAP_LABEL and (
+                        "Overview", OVERVIEW_GAP_LABEL[name]) not in found:
+                    fail(f"{name}: Overview has no metric '{OVERVIEW_GAP_LABEL[name]}'")
+                infos = [i.value for i in at.info]
+                if name in NO_GAMES_TABS and len(infos) != NO_GAMES_TABS[name]:
+                    fail(f"{name}: {len(infos)} 'no games' boxes, expected {NO_GAMES_TABS[name]}")
+                print(f"OK    {name}: {len(cards(at))} cards, {len(metrics)} metrics, "
+                      f"{len(infos)} 'no games' boxes")
+                if verbose:
+                    for tab, label, value in metrics:
+                        print(f"        metric [{tab}] {label}: {value}")
             if verbose:
-                for label, value in metrics.items():
-                    print(f"        metric {label}: {value}")
-                for card in cards:
-                    print(f"        card   {card.splitlines()[0]}")
-                for info in infos:
-                    print(f"        info   {info}")
+                for tab, card in cards(at):
+                    if tab != "Weather (outdoor)" and measure != "Temperature":
+                        continue
+                    print(f"        card   [{tab}{' / ' + measure if tab.startswith('Weather') else ''}] "
+                          f"{card.splitlines()[0]}")
+
     # Team explorer: pick a team in the tab's own selectbox (host team stays "All teams")
     at = run((2017, 2025), "All teams")
     at.selectbox(key="explorer_team").set_value("Colorado Rapids").run()
     if at.exception:
-        failures += 1
-        print(f"FAIL  explorer Colorado Rapids: {at.exception[0].message}")
+        fail(f"explorer Colorado Rapids: {at.exception[0].message}")
     else:
-        metrics = {m.label: m.value for m in at.metric}
-        print(f"OK    explorer Colorado Rapids: games {metrics.get('Games')}, home "
-              f"{metrics.get('Home PPG')}, away {metrics.get('Away PPG')}, gap "
-              f"{metrics.get('Home-road gap')}, rank {metrics.get('Gap rank')}")
-    print("PASS" if not failures else f"FAIL: {failures} runs raised an exception")
+        found = {label: value for tab, label, value in metrics_by_tab(at) if tab == "Team explorer"}
+        want = {"Games": "238", "Home PPG": "1.61", "Away PPG": "0.64", "Home-road gap": "0.97",
+                "Gap rank": "1 of 30"}
+        if found != want:
+            fail(f"explorer Colorado Rapids: {found}, expected {want}")
+        else:
+            print(f"OK    explorer Colorado Rapids (picked in the tab): {found}")
+    # Findings: a button switches the tab (sets the tabs' state before they are drawn)
+    at = run((2017, 2025), "All teams")
+    buttons = [b for b in at.button if b.key and b.key.startswith("go_")]
+    travel = next((b for b in buttons if b.label == "Open Travel"), None)
+    if travel is None:
+        fail(f"findings: no 'Open Travel' button (buttons: {[b.label for b in buttons]})")
+    else:
+        travel.click().run()
+        if at.exception or at.session_state["main_tab"] != "Travel":
+            fail(f"findings: tab after click is {at.session_state['main_tab']}")
+        else:
+            findings = [m.value for m in at.tabs[0].markdown if m.value.startswith("**")]
+            print(f"OK    findings: {len(findings)} findings, {len(buttons)} buttons, "
+                  "'Open Travel' switches to Travel")
+            if verbose:
+                for text in findings:
+                    print(f"        {text}")
+    print("PASS" if not failures else f"FAIL: {failures} problems")
     return failures
 
 

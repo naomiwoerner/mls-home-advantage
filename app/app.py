@@ -80,8 +80,106 @@ totals = run_query(q.OVERVIEW_TOTALS, params).iloc[0]
 has_games = bool(totals["games"])
 selection_ppg = float(totals["ppg_exact"]) if has_games else None
 
-(tab_overview, tab_travel, tab_tz, tab_altitude, tab_weather, tab_team) = st.tabs(
-    ["Overview", "Travel", "Time zones", "Altitude", "Weather (outdoor)", "Team explorer"])
+def tz_groups(tz):
+    """Time-zone rows in display order with an axis label ('2 · westward') and a
+    sentence label ('2 time zones westward') for the answer card."""
+    if tz.empty:
+        return tz
+    tz = tz.copy()
+    tz["dir_order"] = tz["travel_direction"].map({d: i for i, d in enumerate(sty.DIRECTIONS)})
+    tz = tz.sort_values(["time_zones_crossed", "dir_order"]).reset_index(drop=True)
+    tz["group"] = tz.apply(
+        lambda r: "0 · same zone" if r["time_zones_crossed"] == 0 else
+        f"{int(r['time_zones_crossed'])} · {r['travel_direction']}", axis=1)
+    tz["sentence"] = tz.apply(
+        lambda r: "same time zone" if r["time_zones_crossed"] == 0 else
+        f"{int(r['time_zones_crossed'])} time zone{'s' if r['time_zones_crossed'] > 1 else ''} "
+        f"{r['travel_direction']}", axis=1)
+    return tz
+
+
+# ------------------------------------------------------------------ explorer team
+# The team shown in the Team explorer and on the Map. Decided before any widget is
+# drawn (Streamlit does not allow changing a widget's state after it is created):
+#   1. a new host team in the sidebar -> follow it
+#   2. a new click on a dot in the explorer scatter (previous run) -> that team
+NO_TEAM = "Choose a team"
+host_name = team_choice if team_id is not None else None
+if st.session_state.get("_host_seen", "unset") != host_name:
+    st.session_state["explorer_team"] = host_name or NO_TEAM
+    st.session_state["_host_seen"] = host_name
+try:
+    picked = st.session_state["team_scatter"]["selection"]["pick"][0]["team_name"]
+except (KeyError, IndexError, TypeError):
+    picked = None
+if picked != st.session_state.get("_pick_seen"):
+    st.session_state["_pick_seen"] = picked
+    if picked in team_ids:
+        st.session_state["explorer_team"] = picked
+explorer_name = st.session_state.get("explorer_team", NO_TEAM)
+explorer_id = team_ids.get(explorer_name)
+
+# ------------------------------------------------------------------ tabs
+TABS = ["Findings", "Overview", "Travel", "Time zones", "Altitude", "Weather (outdoor)", "Map",
+        "Team explorer"]
+
+
+def open_tab(label):
+    """Button callback: switch to another tab (runs before the tabs are drawn)."""
+    st.session_state["main_tab"] = label
+
+
+(tab_findings, tab_overview, tab_travel, tab_tz, tab_altitude, tab_weather, tab_map,
+ tab_team) = st.tabs(TABS, key="main_tab", on_change="rerun")
+
+# ------------------------------------------------------------------ findings
+with tab_findings:
+    st.subheader("Main findings")
+    st.caption(f"Showing {season_text} · all teams (the host team filter does not apply here)")
+    f_season = run_query(q.OVERVIEW_BY_SEASON, params_all)
+    if f_season.empty:
+        no_games()
+    else:
+        f_totals = run_query(q.OVERVIEW_TOTALS, params_all).iloc[0]
+        f_ref = float(f_totals["ppg_exact"])
+        f_distance = run_query(q.TRAVEL_DISTANCE, params_all)
+        f_tz = tz_groups(run_query(q.TIME_ZONES, params_all))
+        f_card = ins.altitude_card(run_query(q.TEAM_GAPS, params_all),
+                                   run_query(q.ALTITUDE_VISITS, params_all), f_totals,
+                                   regression_results())
+        f_wtot = run_query(q.WEATHER_TOTALS, params_all).iloc[0]
+        f_rain = run_query(q.weather_query("Rain"), params_all)
+        reg = regression_results()
+
+        findings = [
+            ("Home edge over time", " ".join(ins.trend_sentences(f_season)[:2]), "Overview"),
+            ("Travel distance",
+             ins.first_sentence(ins.compare_groups(f_distance, "distance_band", f_ref)), "Travel"),
+            ("Time zones", ins.first_sentence(ins.compare_groups(f_tz, "sentence", f_ref)),
+             "Time zones"),
+            ("Altitude", ins.altitude_finding(f_card), "Altitude"),
+            ("Rain", ins.rain_finding(f_rain, float(f_wtot["outdoor_ppg_exact"]))
+             if f_wtot["outdoor_games"] else None, "Weather (outdoor)"),
+        ]
+        if reg.get("A1"):
+            findings.append((
+                "How much the conditions tell us",
+                f"Single games are hard to predict: conditions, season and team strength "
+                f"together account for about {reg['A1']['r2'] * 100:.0f}% of the variation in "
+                f"home points (R-squared {reg['A1']['r2']:.3f} all games"
+                + (f", {reg['B1']['r2']:.3f} outdoor games with weather" if reg.get("B1") else "")
+                + "; fixed value from analysis_regression.py, all seasons).", None))
+        for i, (title, text, target) in enumerate(findings):
+            if not text:
+                continue
+            with st.container(border=True):
+                left, right = st.columns([5, 1], vertical_alignment="center")
+                left.markdown(f"**{title}.** {text}")
+                if target:
+                    right.button(f"Open {target.split(' (')[0]}", key=f"go_{i}",
+                                 on_click=open_tab, args=(target,), width="stretch")
+        st.caption(ins.CAVEAT + " Each finding uses the same rules as the answer card in its tab.")
+
 
 # ------------------------------------------------------------------ overview
 with tab_overview:
@@ -96,26 +194,41 @@ with tab_overview:
                 by_season, None if team_id is None else team_choice)))
         first, last = by_season.iloc[0], by_season.iloc[-1]
         gap_change = float(last["home_road_gap"]) - float(first["home_road_gap"])
+        # All teams: home-road gap. One host team: its home PPG minus its visitors' PPG in
+        # the same games (not the team's own home-road gap, see the Team explorer).
+        gap_name = "Home-road gap" if team_id is None else "Home minus visitors"
         c = st.columns(4)
         c[0].metric("Games", f"{int(totals['games']):,}")
         c[1].metric("Home PPG", f"{totals['home_ppg']:.2f}")
-        c[2].metric("Away PPG", f"{totals['away_ppg']:.2f}")
-        c[3].metric("Home-road gap", f"{totals['home_road_gap']:.2f}",
-                    delta=(f"{gap_change:+.2f} since {int(first['season'])}".replace("-", "−")
+        c[2].metric("Away PPG" if team_id is None else "Visitors' PPG",
+                    f"{totals['away_ppg']:.2f}")
+        c[3].metric(gap_name, f"{totals['home_road_gap']:.2f}",
+                    delta=(f"from {float(first['home_road_gap']):.2f} in {int(first['season'])}"
                            if len(by_season) > 1 else None),
-                    delta_color="off", delta_arrow="down" if gap_change < 0 else "up",
-                    help="Home PPG minus away PPG. The change compares the first and the last "
-                         "season of the selection.")
-        st.caption("PPG = points per game (3 win, 1 draw, 0 loss). Away PPG: the visiting "
-                   "teams' points in the same games.")
-        sty.show_chart(sty.season_chart(by_season, "Home and away points per game by season"))
-        st.caption("The shaded band between the lines is the home-road gap.")
+                    delta_color="off",
+                    delta_arrow=("off" if abs(gap_change) < 0.005 else
+                                 "down" if gap_change < 0 else "up"),
+                    help=("Home PPG minus away PPG." if team_id is None else
+                          f"{team_choice}'s home PPG minus its visitors' PPG in the same games. "
+                          "Its home-road gap (home PPG minus its own away PPG) is in the Team "
+                          "explorer.") + " The small line shows the value in the first season of "
+                         "the selection.")
+        st.caption("PPG = points per game (3 win, 1 draw, 0 loss). "
+                   + ("Away PPG: the visiting teams' points in the same games." if team_id is None
+                      else "Visitors' PPG: the points of the teams visiting "
+                           f"{team_choice} in the same games."))
+        sty.show_chart(sty.season_chart(
+            by_season, "Home and away points per game by season",
+            away_label="Away team" if team_id is None else "Visitors", gap_label=gap_name))
+        st.caption("The shaded band between the lines is "
+                   + ("the home-road gap." if team_id is None else "home minus visitors."))
         table = by_season[["season", "games", "home_win_pct", "draw_pct", "away_win_pct", "home_ppg",
                            "away_ppg", "home_road_gap", "goal_diff", "home_ppg_change"]].rename(
             columns={"season": "Season", "games": "Games", "home_win_pct": "Home win %",
                      "draw_pct": "Draw %", "away_win_pct": "Away win %", "home_ppg": "Home PPG",
-                     "away_ppg": "Away PPG", "home_road_gap": "Home-road gap",
-                     "goal_diff": "Goal diff.", "home_ppg_change": "PPG change"})
+                     "away_ppg": "Away PPG" if team_id is None else "Visitors' PPG",
+                     "home_road_gap": gap_name, "goal_diff": "Goal diff.",
+                     "home_ppg_change": "PPG change"})
         sty.details(table, [(q.OVERVIEW_TOTALS, params), (q.OVERVIEW_BY_SEASON, params)])
 
 # ------------------------------------------------------------------ travel
@@ -137,18 +250,7 @@ with tab_travel:
 
 # ------------------------------------------------------------------ time zones
 with tab_tz:
-    tz = run_query(q.TIME_ZONES, params)
-    if not tz.empty:
-        tz["dir_order"] = tz["travel_direction"].map({d: i for i, d in enumerate(sty.DIRECTIONS)})
-        tz = tz.sort_values(["time_zones_crossed", "dir_order"]).reset_index(drop=True)
-        tz["group"] = tz.apply(
-            lambda r: "0 · same zone" if r["time_zones_crossed"] == 0 else
-            f"{int(r['time_zones_crossed'])} · {r['travel_direction']}", axis=1)
-        # For the card sentences: "2 time zones westward"
-        tz["sentence"] = tz.apply(
-            lambda r: "same time zone" if r["time_zones_crossed"] == 0 else
-            f"{int(r['time_zones_crossed'])} time zone{'s' if r['time_zones_crossed'] > 1 else ''} "
-            f"{r['travel_direction']}", axis=1)
+    tz = tz_groups(run_query(q.TIME_ZONES, params))
     sty.answer_card("Are home results different when the away team crossed time zones, "
                     "and does the direction matter?",
                     ins.compare_groups(tz, "sentence", selection_ppg) if not tz.empty
@@ -248,27 +350,46 @@ with tab_weather:
         sty.details(sty.group_table(weather, "band", measure),
                     [(q.WEATHER_TOTALS, params), (weather_sql, params)])
 
+# ------------------------------------------------------------------ map
+with tab_map:
+    stadiums = run_query(q.MAP_STADIUMS, params)
+    map_distance = run_query(q.TRAVEL_DISTANCE, params)
+    trip_text = ("" if explorer_id is None else f" · arcs: away trips of {explorer_name}")
+    sty.answer_card("Where are the stadiums, and how far do teams travel?",
+                    ins.map_sentences(map_distance, selection_ppg) if has_games else None,
+                    scope(extra=None) + trip_text)
+    if stadiums.empty:
+        no_games()
+    else:
+        trips = (run_query(q.MAP_TRIPS, {**params, "team": explorer_id})
+                 if explorer_id is not None else None)
+        deck, (gap_lo, gap_hi) = sty.stadium_map(stadiums, trips, explorer_name)
+        st.pydeck_chart(deck, height=560)
+        st.caption(
+            f"Circles: stadiums with games in the selection, sized by games. Color: the home "
+            f"team's home-road gap at that stadium (home PPG there minus the team's away PPG), "
+            f"light green {gap_lo:.2f} to dark green {gap_hi:.2f}; grey: fewer than "
+            f"{ins.MIN_GAMES} games, not colored by gap."
+            + (" Coral arcs: away trips from the team's home base that season (amber) to the "
+               "stadium used; wider = more trips."
+               if trips is not None and not trips.empty else
+               " Choose a team in the Team explorer (or a host team) to see its away trips."))
+        table = stadiums.drop(columns=["stadium_id", "latitude", "longitude"]).rename(columns={
+            "stadium": "Stadium", "city": "City", "home_team": "Home team", "games": "Games",
+            "home_ppg": "Home PPG", "team_away_ppg": "Team away PPG", "gap": "Gap"})
+        queries = [(q.MAP_STADIUMS, params)]
+        if trips is not None:
+            queries.append((q.MAP_TRIPS, {**params, "team": explorer_id}))
+        sty.details(table, queries)
+        if trips is not None and not trips.empty:
+            sty.details(trips[["destination", "destination_city", "trips", "avg_km", "away_ppg",
+                               "origin"]].rename(columns={
+                "destination": "Destination", "destination_city": "City", "trips": "Trips",
+                "avg_km": "Avg. km", "away_ppg": "Away PPG", "origin": "From"}),
+                label=f"Details: away trips of {explorer_name}")
+
 # ------------------------------------------------------------------ team explorer
-NO_TEAM = "Choose a team"
-
 with tab_team:
-    # Which team the explorer shows. Set before the selectbox is drawn (Streamlit does
-    # not allow changing a widget's state after it is created):
-    #   1. a new host team in the sidebar -> follow it
-    #   2. a new click on a dot in the scatter (previous run) -> that team
-    host_name = team_choice if team_id is not None else None
-    if st.session_state.get("_host_seen", "unset") != host_name:
-        st.session_state["explorer_team"] = host_name or NO_TEAM
-        st.session_state["_host_seen"] = host_name
-    try:
-        picked = st.session_state["team_scatter"]["selection"]["pick"][0]["team_name"]
-    except (KeyError, IndexError, TypeError):
-        picked = None
-    if picked != st.session_state.get("_pick_seen"):
-        st.session_state["_pick_seen"] = picked
-        if picked in team_ids:
-            st.session_state["explorer_team"] = picked
-
     st.subheader("How does one team do at home and away?")
     explorer_team = st.selectbox("Team", [NO_TEAM] + team_names, key="explorer_team")
     st.caption(f"Showing {season_text} · home and away games · all teams in the chart below")

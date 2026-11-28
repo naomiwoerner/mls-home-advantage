@@ -215,6 +215,59 @@ SELECT COUNT(*) FILTER (WHERE outdoor)                        AS outdoor_games,
        (AVG(home_points) FILTER (WHERE outdoor))::float8      AS outdoor_ppg_exact
 FROM filtered"""
 
+# --------------------------------------------------------------- map
+# One row per stadium and home team for the games that pass the filters.
+# gap = home PPG of that team at that stadium minus the same team's away PPG in the
+# selected seasons (all its away games, not limited by the host-team filter).
+MAP_STADIUMS = f"""
+WITH {FILTERED},
+away AS (   -- from the game table: scores are enough, the view is not needed here
+    SELECT away_team_id AS team_id,
+           AVG(CASE WHEN away_score > home_score THEN 3
+                    WHEN away_score = home_score THEN 1 ELSE 0 END) AS away_ppg
+    FROM game
+    WHERE season BETWEEN %(season_from)s AND %(season_to)s
+    GROUP BY away_team_id
+)
+SELECT s.stadium_id,
+       s.name                                         AS stadium,
+       s.city,
+       s.latitude,
+       s.longitude,
+       t.team_name                                    AS home_team,
+       COUNT(*)                                       AS games,
+       ROUND(AVG(f.home_points), 2)                   AS home_ppg,
+       ROUND(a.away_ppg, 2)                           AS team_away_ppg,
+       ROUND(AVG(f.home_points) - a.away_ppg, 2)      AS gap
+FROM filtered f
+JOIN stadium s ON s.stadium_id = f.stadium_id
+JOIN team t    ON t.team_id = f.home_team_id
+LEFT JOIN away a ON a.team_id = f.home_team_id
+GROUP BY s.stadium_id, s.name, s.city, s.latitude, s.longitude, t.team_name, a.away_ppg
+ORDER BY games DESC"""
+
+# Away trips of one team (%(team)s, required) in the selected seasons: from its home
+# base that season (team_home_base, via game_conditions.away_base_stadium_id) to the
+# stadium actually used. One row per origin and destination.
+MAP_TRIPS = """
+SELECT o.name                                         AS origin,
+       o.latitude                                     AS origin_lat,
+       o.longitude                                    AS origin_lon,
+       d.name                                         AS destination,
+       d.city                                         AS destination_city,
+       d.latitude                                     AS dest_lat,
+       d.longitude                                    AS dest_lon,
+       COUNT(*)                                       AS trips,
+       ROUND(AVG(ga.travel_km))                       AS avg_km,
+       ROUND(AVG(CASE ga.home_points WHEN 0 THEN 3 WHEN 1 THEN 1 ELSE 0 END), 2) AS away_ppg
+FROM game_analysis ga
+JOIN stadium o ON o.stadium_id = ga.away_base_stadium_id
+JOIN stadium d ON d.stadium_id = ga.stadium_id
+WHERE ga.away_team_id = %(team)s
+  AND ga.season BETWEEN %(season_from)s AND %(season_to)s
+GROUP BY o.name, o.latitude, o.longitude, d.name, d.city, d.latitude, d.longitude
+ORDER BY trips DESC, d.name"""
+
 # --------------------------------------------------------------- team explorer
 # One team, home and away, per season. Uses %(team)s (required here).
 TEAM_BY_SEASON = """

@@ -136,21 +136,28 @@ def trend_sentences(by_season, host=None):
     who = "home teams" if host is None else host
     at_home = "" if host is None else " at home"
     visitors = "away teams" if host is None else "its visitors"
+    # With one host team the difference is the host's home PPG minus its visitors' PPG
+    # in the same games, not the team's home-road gap (home PPG minus its own away PPG).
+    gap_name = "the home-road gap" if host is None else "home minus visitors"
     if by_season is None or by_season.empty:
         return None
     first, last = by_season.iloc[0], by_season.iloc[-1]
     if len(by_season) == 1:
         return [f"In {int(first['season'])}, {who} earned {first['home_ppg']:.2f} points "
-                f"per game{at_home} and {visitors} {first['away_ppg']:.2f}, a home-road gap of "
-                f"{first['home_road_gap']:.2f}."]
+                f"per game{at_home} and {visitors} {first['away_ppg']:.2f} "
+                f"({gap_name} {first['home_road_gap']:.2f})."]
     f_s, l_s = int(first["season"]), int(last["season"])
     change = float(last["home_ppg"]) - float(first["home_ppg"])
     direction = ("lower" if change < 0 else "higher") if abs(change) >= 0.005 else "the same"
     lines = [f"{who[0].upper() + who[1:]} earned {first['home_ppg']:.2f} points per game{at_home} in {f_s} and "
              f"{last['home_ppg']:.2f} in {l_s}"
              + ("." if direction == "the same" else f" ({abs(change):.2f} {direction}).")]
-    lines.append(f"The home-road gap (home minus away points per game) went from "
-                 f"{first['home_road_gap']:.2f} to {last['home_road_gap']:.2f}.")
+    if host is None:
+        lines.append(f"The home-road gap (home minus away points per game) went from "
+                     f"{first['home_road_gap']:.2f} to {last['home_road_gap']:.2f}.")
+    else:
+        lines.append(f"Home minus visitors (points per game in the same games) went from "
+                     f"{first['home_road_gap']:.2f} to {last['home_road_gap']:.2f}.")
     if f_s < 2020 < l_s:
         lines.append("Seasons 2020 and 2021 are not in the data.")
     return lines
@@ -187,7 +194,8 @@ def altitude_card(gaps, visits, league, regression=None):
     visits     ALTITUDE_VISITS result (side, altitude_team, measures)
     league     OVERVIEW_TOTALS row for all teams (home_ppg, ppg_exact, team_ppg)
     regression parse_regression() result or None
-    Returns {"finding": [...], "explanations": [...], "caveat": [...]}, or None if
+    Returns {"finding": [...], "check": [...], "explanations": [...], "caveat": [...]}
+    ("check": the regression result, a test and not an explanation), or None if
     Colorado or Real Salt Lake has no games in the range.
     """
     col_name, rsl_name = "Colorado Rapids", "Real Salt Lake"
@@ -275,12 +283,12 @@ def altitude_card(gaps, visits, league, regression=None):
         "the gap alone cannot separate a home from an away side.",
         "A possible cost of travelling down from altitude for the away team.",
     ]
+    check = []
     if regression and "A1" in regression and "altitude_down_km" in regression["A1"]:
         down, up = regression["A1"]["altitude_down_km"], regression["A1"]["altitude_up_km"]
         down_b = regression.get("B1", {}).get("altitude_down_km")
-        explanations.append(
-            f"Regression with team strength controlled (all seasons, from "
-            f"analysis_regression.py): home points are {down[0]:+.2f} per 1,000 m the visitor "
+        check.append(
+            f"home points are {down[0]:+.2f} per 1,000 m the visitor "
             f"comes down (95% interval {down[1]:.2f} to {down[2]:.2f}"
             + (f"; outdoor games {down_b[0]:+.2f}" if down_b else "") + "), while playing at "
             f"altitude shows no clear association ({up[0]:+.2f}, {up[1]:.2f} to {up[2]:.2f}). "
@@ -295,13 +303,61 @@ def altitude_card(gaps, visits, league, regression=None):
                       f"{round(sum(sizes) / len(sizes)):,} games each, so their intervals are "
                       f"wide (about ±{max(cis):.2f}).")
     caveat.append(CAVEAT)
-    return {"finding": finding, "explanations": explanations, "caveat": caveat}
+    return {"finding": finding, "check": check, "explanations": explanations, "caveat": caveat}
 
 
 def altitude_markdown(card):
-    """Finding, then labelled possible explanations, then the caveat in grey."""
+    """Finding, the regression check, labelled possible explanations, caveat in grey."""
     text = " ".join(card["finding"])
+    if card.get("check"):
+        text += ("\n\n**Check with team strength controlled** (all seasons, "
+                 "analysis_regression.py): " + " ".join(card["check"]))
     text += "\n\n**Possible explanations** (not tested by these numbers):\n"
     text += "".join(f"\n- {e}" for e in card["explanations"])
     text += "\n\n:gray[" + " ".join(card["caveat"]) + "]"
     return text
+
+
+# ------------------------------------------------------------------ map and findings
+def map_sentences(distance, reference):
+    """Map card: what the travel query says, then that the map is for orientation."""
+    lines = compare_groups(distance, "distance_band", reference)
+    body = [l for l in lines if l != CAVEAT]
+    if body and body[0].startswith("No clear difference"):
+        body[0] = ("Travel distance shows no clear association with home results: "
+                   + body[0][len("No clear difference: "):])
+    else:
+        body[0] = "Travel distance: " + body[0][0].lower() + body[0][1:]
+    return body + ["The map is for orientation; the comparison is in the Travel tab.", CAVEAT]
+
+
+def first_sentence(lines):
+    """First finding line of compare_groups(), with the extra notes left out."""
+    return lines[0] if lines else TOO_FEW
+
+
+def rain_finding(rain, reference):
+    """One sentence on the heaviest rain band (label starting '3:'), or None."""
+    hit = rain[rain["band"].astype(str).str.startswith("3:")]
+    if hit.empty:
+        return None
+    row = hit.iloc[0]
+    st, margin = status(row, reference)
+    words = {"above": "higher than", "below": "lower than",
+             "none": "not clearly different from", "few": None}[st]
+    text = (f"Outdoor games with rain of 1 mm/h and more: {float(row['home_ppg']):.2f} home "
+            f"points per game in {_games(row['games'])}")
+    if words is None:
+        return text + ", too few games to compare."
+    text += f", {words} the outdoor average ({reference:.2f})"
+    if st in ("above", "below") and margin < JUST_MARGIN:
+        text += ", but only just"
+    return text + "."
+
+
+def altitude_finding(card):
+    """The altitude card's first two finding sentences joined into one."""
+    if not card or len(card["finding"]) < 2:
+        return None
+    a, b = card["finding"][0], card["finding"][1]
+    return a[:-1] + "; " + b[0].lower() + b[1:]
