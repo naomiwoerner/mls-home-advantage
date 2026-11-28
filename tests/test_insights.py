@@ -22,12 +22,11 @@ def groups(*rows):
 def test_too_few_groups():
     lines = ins.compare_groups(groups(("1: a", 100, 1.7, 0.1), ("2: b", 12, 2.5, 0.8)), "band", 1.7)
     assert lines[0] == ins.TOO_FEW, lines
-    assert lines[1] == "1 group with fewer than 30 games is not compared.", lines
-    assert lines[-1] == ins.CAVEAT
+    assert lines == [ins.TOO_FEW, "1 group with fewer than 30 games is not compared."], lines
 
 
 def test_empty():
-    assert ins.compare_groups(groups(), "band", 1.7) == [ins.TOO_FEW, ins.CAVEAT]
+    assert ins.compare_groups(groups(), "band", 1.7) == [ins.TOO_FEW]
 
 
 def test_no_clear_difference():
@@ -35,7 +34,7 @@ def test_no_clear_difference():
                 ("3: 1,500-3,000 km", 1086, 1.73, 0.08), ("4: >3,000 km", 386, 1.72, 0.13))
     lines = ins.compare_groups(df, "band", 1.72)
     assert lines[0] == "No clear difference: all 4 groups are within 0.02 points of the average (1.72).", lines
-    assert lines == [lines[0], ins.CAVEAT]
+    assert lines == [lines[0]]          # the caveat is shown once per page, not per card
 
 
 def test_higher_and_lower_named():
@@ -46,7 +45,7 @@ def test_higher_and_lower_named():
                         "in 104 games."), lines
     assert lines[1] == "Lower than average: snow, 1.40 points per game in 200 games.", lines
     assert lines[2] == "The other 2 groups are not clearly different from the average (1.72).", lines
-    assert lines[-1] == ins.CAVEAT
+    assert len(lines) == 3, lines
 
 
 def test_only_just_below_and_clear_above():
@@ -101,8 +100,37 @@ def test_one_other_group():
 
 
 def test_card_markdown():
-    md = ins.card_markdown(["No clear difference: x.", ins.CAVEAT])
-    assert md == f"No clear difference: x.\n\n:gray[{ins.CAVEAT}]"
+    assert ins.card_markdown(["No clear difference: x.", "Second."]) == \
+        "No clear difference: x. Second."
+
+
+def test_minus_sign():
+    assert ins.num(-0.18) == "\u22120.18" and ins.num(0.5) == "0.50"
+    assert ins.signed(0.172) == "+0.17" and ins.signed(-0.02) == "\u22120.02"
+    assert ins.num(-3.04, ".1f") == "\u22123.0"
+
+
+def test_group_status():
+    df = groups(("1: <500 km", 355, 1.70, 0.14), ("2: 500-1,500 km", 1318, 1.71, 0.07))
+    assert ins.group_status(df, 1.72) == "none"
+    assert ins.group_status(groups(("1: a", 500, 2.2, 0.1), ("2: b", 500, 1.72, 0.1)), 1.7) == "above"
+    assert ins.group_status(groups(("1: a", 500, 1.2, 0.1), ("2: b", 500, 1.72, 0.1)), 1.7) == "below"
+    assert ins.group_status(groups(("1: a", 500, 2.2, 0.1), ("2: b", 500, 1.2, 0.1)), 1.7) == "mixed"
+    # interval 1.60 + 0.08 = 1.68 clears 1.72 by 0.04 < JUST_MARGIN
+    assert ins.group_status(groups(("1: a", 500, 1.60, 0.08), ("2: b", 900, 1.72, 0.05)), 1.72) == "just"
+    assert ins.group_status(groups(("1: a", 500, 1.7, 0.1), ("2: b", 12, 2.5, 0.8)), 1.7) == "few"
+    assert ins.group_status(groups(), 1.7) == "few"
+    for key in ("none", "above", "below", "just", "few", "mixed"):
+        assert key in ins.BADGES
+    assert ins.BADGES["just"] == ("only just", "orange") and ins.BADGES["below"][1] == "red"
+
+
+def test_trend_direction():
+    df = pd.DataFrame({"season": [2017, 2025], "home_road_gap": [1.06, 0.38]})
+    assert ins.trend_direction(df) == "lower"
+    assert ins.trend_direction(df.assign(home_road_gap=[0.38, 1.06])) == "higher"
+    assert ins.trend_direction(df.assign(home_road_gap=[0.40, 0.42])) == "about the same"
+    assert ins.trend_direction(df.iloc[[0]]) == "one season"
 
 
 def test_trend_sentences():
@@ -122,6 +150,8 @@ def test_trend_sentences():
                        "to 0.38."), host
     assert "home-road gap" not in " ".join(host)
     assert ins.trend_sentences(df.iloc[0:0]) is None
+    neg = ins.trend_sentences(df.assign(home_road_gap=[0.30, 0.10, -0.18]), host="Atlanta United FC")
+    assert neg[1].endswith("went from 0.30 to \u22120.18."), neg
 
 
 REPORT = """== Model A1 home points, all games (n = 3145, R-squared 0.049) ==
@@ -170,10 +200,45 @@ def test_altitude_card_all_seasons_shape():
                                               "seasons were below the league level (1.12"), card
     assert len(card["explanations"]) == 2, card       # regression is a check, not an explanation
     assert card["check"][0].startswith("home points are +0.17 per 1,000 m"), card
-    assert card["caveat"][-1] == ins.CAVEAT
+    assert "(+0.08, \u22120.06 to 0.22)" in card["check"][0], card      # real minus sign
+    assert ins.CAVEAT not in " ".join(card["caveat"])
+    # card: bold headline + at most three bullets; check and explanations only in the detail
+    assert card["headline"] == ("Colorado's large home-road gap does not come with stronger "
+                                "home results."), card["headline"]
+    assert len(card["bullets"]) == 3, card["bullets"]
+    assert card["bullets"][0] == ("Colorado: home-road gap 0.97 (rank 1 of 3); home PPG 1.61, "
+                                  "below the league home average (1.72); away PPG 0.64, the "
+                                  "lowest of all teams."), card["bullets"][0]
+    assert card["bullets"][1].startswith("Against visitors from low altitude, home results at "
+                                         "Colorado (1.65) and Real Salt Lake (1.85) are not "
+                                         "clearly different"), card["bullets"][1]
+    assert card["bullets"][2].startswith("Sea-level teams hosting Colorado or Real Salt Lake earn "
+                                         "more points than average (1.96 in 220 games), mainly "
+                                         "against Colorado (2.15 in 110 games;"), card["bullets"][2]
     md = ins.altitude_markdown(card)
-    assert md.index("Sea-level teams") < md.index("**Check with team strength controlled**") \
-        < md.index("**Possible explanations**"), md
+    assert md.startswith("**Colorado's large") and md.count("\n- ") == 3, md
+    assert "**Check" not in md and "Possible explanations" not in md, md
+    detail = ins.altitude_detail_markdown(card)
+    assert detail.index("**Check with team strength controlled**") \
+        < detail.index("**Possible explanations**") < detail.index(":gray["), detail
+    assert card["status"] == "none" and card["facts"]["away_rank"] == 3
+
+
+def test_altitude_headline_rules():
+    gaps, visits, league = altitude_inputs()
+    # home PPG above the league average by 0.05 or more -> "comes with" headline
+    up = ins.altitude_card(gaps.assign(home_ppg=[1.80, 1.87, 1.70]), visits, league)
+    assert up["headline"] == ("Colorado's large home-road gap comes with home results above the "
+                              "league average."), up["headline"]
+    # within 0.05 of the league average counts as "about equal": not "stronger home results"
+    near = ins.altitude_card(gaps.assign(home_ppg=[1.74, 1.87, 1.70]), visits, league)
+    assert near["headline"].endswith("does not come with stronger home results."), near
+    assert "about equal to the league home average" in near["bullets"][0], near
+    # rank 4 or lower -> neutral headline
+    g = pd.concat([gaps, gaps.iloc[[2]].assign(team_name="Team D")], ignore_index=True)
+    g["gap_rank"] = [4, 1, 2, 3]
+    low = ins.altitude_card(g, visits, league)
+    assert low["headline"] == "Colorado's home-road gap is 0.97, rank 4 of 4.", low["headline"]
 
 
 def test_altitude_card_other_rank_strength_and_few_games():
@@ -183,7 +248,8 @@ def test_altitude_card_other_rank_strength_and_few_games():
     assert "at Colorado 1.65 in 16 games (too few games to compare)" in f, f
     assert "were above the league level (1.47" in card["explanations"][0], card
     assert len(card["explanations"]) == 2 and card["check"] == []   # no regression report
-    assert "**Check" not in ins.altitude_markdown(card)
+    assert "**Check" not in ins.altitude_detail_markdown(card)
+    assert card["status"] == "few"
 
 
 def test_map_sentences():
@@ -192,7 +258,7 @@ def test_map_sentences():
     lines = ins.map_sentences(df, 1.72)
     assert lines[0] == ("Travel distance shows no clear association with home results: both "
                         "groups are within 0.02 points of the average (1.72)."), lines
-    assert lines[-2].startswith("The map is for orientation") and lines[-1] == ins.CAVEAT
+    assert lines[-1].startswith("The map is for orientation") and ins.CAVEAT not in lines
     other = ins.map_sentences(groups(("1: a", 500, 2.2, 0.1), ("2: b", 500, 1.72, 0.1)).rename(
         columns={"band": "distance_band"}), 1.7)
     assert other[0].startswith("Travel distance: higher than average: a, 2.20"), other
@@ -205,6 +271,39 @@ def test_rain_finding():
         "Outdoor games with rain of 1 mm/h and more: 1.97 home points per game in 104 games, "
         "higher than the outdoor average (1.72), but only just.")
     assert ins.rain_finding(df.iloc[[0]], 1.72) is None
+
+
+def headline_conditions(rain_ppg=1.97, rain_ci=0.25):
+    flat = groups(("1: <500 km", 355, 1.70, 0.14), ("2: 500-1,500 km", 1318, 1.71, 0.07))
+    rain = groups(("1: dry (0 mm/h)", 2498, 1.71, 0.05), ("3: rain (1 mm/h and more)", 104,
+                                                           rain_ppg, rain_ci))
+    rain["ppg_exact"], rain["ci_exact"] = [1.7105, rain_ppg + 0.0012], [0.0499, rain_ci - 0.001]
+    return [("Travel distance", "Travel distance", flat, "band", 1.72),
+            ("time zones", "Time zones", flat, "band", 1.72),
+            ("weather", "Temperature", flat, "band", 1.7174),
+            ("weather", "Rain", rain, "band", 1.7174)]
+
+
+def test_findings_headline():
+    season = pd.DataFrame({"season": [2017, 2025], "home_ppg": [1.91, 1.56],
+                           "away_ppg": [0.85, 1.18], "home_road_gap": [1.06, 0.38]})
+    card = ins.altitude_card(*altitude_inputs())
+    lines = ins.findings_headline(season, headline_conditions(), card)
+    assert lines == [
+        "Home advantage fell from a home-road gap of 1.06 in 2017 to 0.38 in 2025.",
+        "Travel distance, time zones and weather show no clear association with home results; "
+        "home results in rain of 1 mm/h and more are only just above the average.",
+        "For altitude, Colorado stands out through weak away results rather than stronger "
+        "home results."], lines
+    # a clearly higher rain band leaves weather out of the "no clear association" list
+    lines = ins.findings_headline(season.assign(home_road_gap=[0.38, 1.06]),
+                                  headline_conditions(rain_ppg=2.30, rain_ci=0.20), None)
+    assert lines[0] == "Home advantage rose from a home-road gap of 0.38 in 2017 to 1.06 in 2025."
+    assert lines[1] == "Travel distance and time zones show no clear association with home results."
+    assert lines[2] == "Home results in rain of 1 mm/h and more are higher than average.", lines
+    assert len(lines) == 3
+    one = ins.findings_headline(season.iloc[[1]], headline_conditions(), None)
+    assert one[0] == "In 2025, the home-road gap was 0.38.", one
 
 
 def test_altitude_finding():

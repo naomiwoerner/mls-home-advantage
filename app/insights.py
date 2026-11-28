@@ -10,9 +10,21 @@ explanations are written separately and labelled as such).
 """
 MIN_GAMES = 30   # groups with fewer games are drawn hollow and not compared
 JUST_MARGIN = 0.05  # interval clears the average by less than this: "only just"
+LEVEL_MARGIN = 0.05  # team PPG within this of the league value: "about equal to"
 
-CAVEAT = "This is an association in the data, not proof of cause."
+CAVEAT = "This is an association in the data, not proof of cause."   # Findings tab + footer
 TOO_FEW = "Too few games in this selection for a reliable comparison."
+MINUS = "\u2212"   # real minus sign for negative numbers in generated text
+
+
+def num(value, fmt=".2f"):
+    """Number as text with a real minus sign: num(-0.18) -> '−0.18'."""
+    return format(float(value), fmt).replace("-", MINUS)
+
+
+def signed(value, fmt=".2f"):
+    """Number with its sign: '+0.17' or '−0.02'."""
+    return num(value, "+" + fmt)
 
 
 def band_label(text):
@@ -48,10 +60,10 @@ def compare_groups(df, label_col, reference):
               ppg_exact, ci_exact)
     label_col column holding the group name
     reference average home PPG of all shown games (unrounded if possible)
-    Returns a list of sentences; the last one is always CAVEAT.
+    Returns a list of sentences (the caveat is shown once per page, not per card).
     """
     if df is None or df.empty:
-        return [TOO_FEW, CAVEAT]
+        return [TOO_FEW]
     big = df[df["games"] >= MIN_GAMES]
     n_small = len(df) - len(big)
     small_note = []
@@ -59,7 +71,7 @@ def compare_groups(df, label_col, reference):
         small_note = [f"{n_small} group{'s' if n_small > 1 else ''} with fewer than "
                       f"{MIN_GAMES} games {'are' if n_small > 1 else 'is'} not compared."]
     if len(big) < 2:
-        return [TOO_FEW] + small_note + [CAVEAT]
+        return [TOO_FEW] + small_note
 
     above, below = [], []
     for _, row in big.iterrows():
@@ -86,19 +98,49 @@ def compare_groups(df, label_col, reference):
         if rest:
             which = "The other group is" if rest == 1 else f"The other {rest} groups are"
             lines.append(f"{which} not clearly different from the average ({reference:.2f}).")
-    return lines + small_note + [CAVEAT]
+    return lines + small_note
 
 
 def card_markdown(lines):
-    """Answer-card body: the finding lines, then the caveat in a smaller grey line."""
-    if lines and lines[-1] == CAVEAT:
-        body, caveat = lines[:-1], lines[-1]
-    else:
-        body, caveat = lines, None
-    text = " ".join(body)
-    if caveat:
-        text += f"\n\n:gray[{caveat}]"
-    return text
+    """Answer-card body: the finding lines as one paragraph."""
+    return " ".join(lines)
+
+
+# ------------------------------------------------------------------ status badges
+# status -> (badge text, st.badge colour). Streamlit only has named badge colours:
+# coral -> "red", amber -> "orange".
+BADGES = {"none": ("no clear difference", "gray"), "above": ("higher than average", "green"),
+          "below": ("lower than average", "red"), "just": ("only just", "orange"),
+          "few": ("too few games", "gray"), "mixed": ("higher and lower groups", "gray")}
+
+
+def _status_of(states):
+    """One badge status from a list of (status, margin) of the compared groups."""
+    if not states:
+        return "few"
+    above = [m for s, m in states if s == "above"]
+    below = [m for s, m in states if s == "below"]
+    if above and below:
+        return "mixed"
+    if not above and not below:
+        return "few" if all(s == "few" for s, _ in states) else "none"
+    margins = above or below
+    if all(m < JUST_MARGIN for m in margins):
+        return "just"
+    return "above" if above else "below"
+
+
+def group_status(df, reference):
+    """Badge status for a group comparison with the same rules as compare_groups():
+    'none', 'above', 'below', 'just' (every clear group clears the average by less than
+    JUST_MARGIN), 'mixed' (groups above and below) or 'few' (fewer than 2 groups with
+    MIN_GAMES games)."""
+    if df is None or df.empty:
+        return "few"
+    big = df[df["games"] >= MIN_GAMES]
+    if len(big) < 2:
+        return "few"
+    return _status_of([status(r, reference) for _, r in big.iterrows()])
 
 
 # ------------------------------------------------------------------ status of one group
@@ -145,7 +187,7 @@ def trend_sentences(by_season, host=None):
     if len(by_season) == 1:
         return [f"In {int(first['season'])}, {who} earned {first['home_ppg']:.2f} points "
                 f"per game{at_home} and {visitors} {first['away_ppg']:.2f} "
-                f"({gap_name} {first['home_road_gap']:.2f})."]
+                f"({gap_name} {num(first['home_road_gap'])})."]
     f_s, l_s = int(first["season"]), int(last["season"])
     change = float(last["home_ppg"]) - float(first["home_ppg"])
     direction = ("lower" if change < 0 else "higher") if abs(change) >= 0.005 else "the same"
@@ -154,13 +196,21 @@ def trend_sentences(by_season, host=None):
              + ("." if direction == "the same" else f" ({abs(change):.2f} {direction}).")]
     if host is None:
         lines.append(f"The home-road gap (home minus away points per game) went from "
-                     f"{first['home_road_gap']:.2f} to {last['home_road_gap']:.2f}.")
+                     f"{num(first['home_road_gap'])} to {num(last['home_road_gap'])}.")
     else:
         lines.append(f"Home minus visitors (points per game in the same games) went from "
-                     f"{first['home_road_gap']:.2f} to {last['home_road_gap']:.2f}.")
+                     f"{num(first['home_road_gap'])} to {num(last['home_road_gap'])}.")
     if f_s < 2020 < l_s:
         lines.append("Seasons 2020 and 2021 are not in the data.")
     return lines
+
+
+def trend_direction(by_season):
+    """Badge text for the trend: the home-road gap of the last season vs the first."""
+    if by_season is None or len(by_season) < 2:
+        return "one season"
+    change = float(by_season.iloc[-1]["home_road_gap"]) - float(by_season.iloc[0]["home_road_gap"])
+    return "about the same" if abs(change) < 0.05 else ("lower" if change < 0 else "higher")
 
 
 # ------------------------------------------------------------------ regression report
@@ -190,37 +240,62 @@ def altitude_card(gaps, visits, league, regression=None):
     """Altitude answer card for the current season range, all teams.
 
     gaps       TEAM_GAPS result (team_name, gap_rank, away_rank, home_ppg, away_ppg,
-               home_road_gap, all_ppg)
+               home_road_gap, all_ppg, optional ranked)
     visits     ALTITUDE_VISITS result (side, altitude_team, measures)
     league     OVERVIEW_TOTALS row for all teams (home_ppg, ppg_exact, team_ppg)
     regression parse_regression() result or None
-    Returns {"finding": [...], "check": [...], "explanations": [...], "caveat": [...]}
-    ("check": the regression result, a test and not an explanation), or None if
-    Colorado or Real Salt Lake has no games in the range.
+    Returns a dict, or None if Colorado or Real Salt Lake has no games in the range:
+      headline     one bold sentence chosen by rule (see below)
+      bullets      at most three short lines with the numbers
+      finding      the full finding sentences (used for the Findings tab)
+      status       badge status of the home results at the two altitude teams
+      facts        rank, n_teams, away_rank, home_side for the Findings headline
+      check        the regression result (a test, not an explanation)
+      explanations possible explanations (not tested by these numbers)
+      caveat       interval note
+    Headline rule: Colorado in the top 3 of the gap ranking and its home PPG not above
+    the league home average by LEVEL_MARGIN or more -> "...does not come with stronger home results."; top 3 and
+    above -> "...comes with home results above the league average."; otherwise the
+    neutral "Colorado's home-road gap is X, rank R of N."
     """
     col_name, rsl_name = "Colorado Rapids", "Real Salt Lake"
     teams = gaps.set_index("team_name")
     if col_name not in teams.index or rsl_name not in teams.index or visits.empty:
         return None
-    col, n_teams = teams.loc[col_name], len(teams)
+    col = teams.loc[col_name]
+    # ranks count only the ranked teams (enough home games, see TEAM_GAPS)
+    n_teams = int(teams["ranked"].sum()) if "ranked" in teams else len(teams)
     ref = float(league["ppg_exact"])
-    finding = []
+    finding, bullets = [], []
 
-    rank = int(col["gap_rank"])
+    rank = None if pd_isna(col["gap_rank"]) else int(col["gap_rank"])
+    gap = num(col["home_road_gap"])
+    rank_text = f"rank {rank} of {n_teams}" if rank else "not ranked, few home games"
     if rank == 1:
-        finding.append(f"Colorado has the largest home-road gap ({col['home_road_gap']:.2f}, "
-                       f"rank 1 of {n_teams}).")
+        finding.append(f"Colorado has the largest home-road gap ({gap}, rank 1 of {n_teams}).")
     else:
-        finding.append(f"Colorado's home-road gap is {col['home_road_gap']:.2f} "
-                       f"(rank {rank} of {n_teams}).")
-    side = "below" if col["home_ppg"] < league["home_ppg"] else (
-        "above" if col["home_ppg"] > league["home_ppg"] else "equal to")
-    away_rank = int(col["away_rank"])
+        finding.append(f"Colorado's home-road gap is {gap} ({rank_text}).")
+    # within LEVEL_MARGIN of the league average counts as "about equal to"
+    home_diff = float(col["home_ppg"]) - float(league["home_ppg"])
+    home_side = ("about equal to" if abs(home_diff) < LEVEL_MARGIN else
+                 "below" if home_diff < 0 else "above")
+    away_rank = None if pd_isna(col["away_rank"]) else int(col["away_rank"])
     away_text = ("the lowest of all teams" if away_rank == n_teams
-                 else f"rank {away_rank} of {n_teams}")
-    finding.append(f"Its home PPG ({col['home_ppg']:.2f}) is {side} the league home average "
+                 else f"rank {away_rank} of {n_teams}" if away_rank else "not ranked")
+    finding.append(f"Its home PPG ({col['home_ppg']:.2f}) is {home_side} the league home average "
                    f"({league['home_ppg']:.2f}), and its away PPG ({col['away_ppg']:.2f}) is "
                    f"{away_text}.")
+    bullets.append(f"Colorado: home-road gap {gap} ({rank_text}); home PPG "
+                   f"{col['home_ppg']:.2f}, {home_side} the league home average "
+                   f"({league['home_ppg']:.2f}); away PPG {col['away_ppg']:.2f}, {away_text}.")
+
+    if rank and rank <= 3:
+        headline = ("Colorado's large home-road gap does not come with stronger home results."
+                    if home_side != "above" else
+                    "Colorado's large home-road gap comes with home results above the league "
+                    "average.")
+    else:
+        headline = f"Colorado's home-road gap is {gap}, {rank_text}."
 
     def row(side_name, team):
         hit = visits[(visits["side"] == side_name) & (visits["altitude_team"] == team)]
@@ -239,9 +314,13 @@ def altitude_card(gaps, visits, league, regression=None):
         finding.append("Home results at " + " and at ".join(n for n, _ in at)
                        + " against visitors from low altitude are not clearly different from "
                        f"the average ({ppgs}, {g_text}).")
+        bullets.append("Against visitors from low altitude, home results at "
+                       + " and ".join(f"{n} ({float(r['home_ppg']):.2f})" for n, r in at)
+                       + f" are not clearly different from the average ({ref:.2f}; {g_text}).")
     elif at:
         parts = [f"at {n} {_ppg_games(r)} ({_status_words(*s)})" for (n, r), s in zip(at, states)]
         finding.append("Home results against visitors from low altitude: " + "; ".join(parts) + ".")
+        bullets.append("Against visitors from low altitude: " + "; ".join(parts) + ".")
 
     # Sea-level teams hosting Colorado or Real Salt Lake: combined, then per visitor
     hosts = visits[visits["side"] == "sea-level host"]
@@ -260,8 +339,10 @@ def altitude_card(gaps, visits, league, regression=None):
                 "few": "have too few games to compare"}[st_all]
         if st_all in ("above", "below") and m_all < JUST_MARGIN:
             verb += f" (only just {'above' if st_all == 'above' else 'below'} the average)"
-        finding.append(f"Sea-level teams hosting Colorado or Real Salt Lake {verb} "
-                       f"({ppg:.2f} in {_games(games)}).")
+        sentence = (f"Sea-level teams hosting Colorado or Real Salt Lake {verb} "
+                    f"({ppg:.2f} in {_games(games)})")
+        finding.append(sentence + ".")
+        bullet = sentence
         per = {t: row("sea-level host", t) for t in (col_name, rsl_name)}
         per_state = {t: status(r, ref)[0] for t, r in per.items() if r is not None}
         if st_all in ("above", "below") and len(per_state) == 2 \
@@ -269,13 +350,20 @@ def altitude_card(gaps, visits, league, regression=None):
             main = next(t for t, s in per_state.items() if s == st_all)
             other = next(t for t in per_state if t != main)
             short = {col_name: "Colorado", rsl_name: "Real Salt Lake"}
+            other_text = (f"against {short[other]} {float(per[other]['home_ppg']):.2f}, "
+                          f"{_status_words(*status(per[other], ref))}")
             finding.append(f"This comes mainly from games against {short[main]} "
-                           f"({_ppg_games(per[main])}; against {short[other]} "
-                           f"{float(per[other]['home_ppg']):.2f}, "
-                           f"{_status_words(*status(per[other], ref))}).")
+                           f"({_ppg_games(per[main])}; {other_text}).")
+            bullet += (f", mainly against {short[main]} ({_ppg_games(per[main])}; "
+                       f"{other_text})")
+        elif len(per_state) == 2:
+            bullet += ("; against Colorado " + "{:.2f}".format(float(per[col_name]["home_ppg"]))
+                       + ", against Real Salt Lake "
+                       + "{:.2f}".format(float(per[rsl_name]["home_ppg"])))
+        bullets.append(bullet + ".")
 
     diff = float(col["all_ppg"]) - float(league["team_ppg"])
-    level = ("about equal to" if abs(diff) < 0.05 else
+    level = ("about equal to" if abs(diff) < LEVEL_MARGIN else
              "below" if diff < 0 else "above")
     explanations = [
         f"Team strength: Colorado's overall results in these seasons were {level} the league "
@@ -288,12 +376,12 @@ def altitude_card(gaps, visits, league, regression=None):
         down, up = regression["A1"]["altitude_down_km"], regression["A1"]["altitude_up_km"]
         down_b = regression.get("B1", {}).get("altitude_down_km")
         check.append(
-            f"home points are {down[0]:+.2f} per 1,000 m the visitor "
-            f"comes down (95% interval {down[1]:.2f} to {down[2]:.2f}"
-            + (f"; outdoor games {down_b[0]:+.2f}" if down_b else "") + "), while playing at "
-            f"altitude shows no clear association ({up[0]:+.2f}, {up[1]:.2f} to {up[2]:.2f}). "
-            "Both terms only vary in games with Colorado or Real Salt Lake, so they cannot "
-            "separate altitude from other traits of these two teams.")
+            f"home points are {signed(down[0])} per 1,000 m the visitor "
+            f"comes down (95% interval {num(down[1])} to {num(down[2])}"
+            + (f"; outdoor games {signed(down_b[0])}" if down_b else "") + "), while playing at "
+            f"altitude shows no clear association ({signed(up[0])}, {num(up[1])} to "
+            f"{num(up[2])}). Both terms only vary in games with Colorado or Real Salt Lake, so "
+            "they cannot separate altitude from other traits of these two teams.")
 
     sizes = [int(r["games"]) for _, r in at]
     cis = [float(r["ppg_ci95"]) for _, r in at]
@@ -302,19 +390,33 @@ def altitude_card(gaps, visits, league, regression=None):
         caveat.append(f"The groups at Colorado and Real Salt Lake have about "
                       f"{round(sum(sizes) / len(sizes)):,} games each, so their intervals are "
                       f"wide (about ±{max(cis):.2f}).")
-    caveat.append(CAVEAT)
-    return {"finding": finding, "check": check, "explanations": explanations, "caveat": caveat}
+    return {"headline": headline, "bullets": bullets[:3], "finding": finding,
+            "status": _status_of(states),
+            "facts": {"rank": rank, "n_teams": n_teams, "away_rank": away_rank,
+                      "home_side": home_side, "gap": gap},
+            "check": check, "explanations": explanations, "caveat": caveat}
+
+
+def pd_isna(value):
+    return value is None or value != value
 
 
 def altitude_markdown(card):
-    """Finding, the regression check, labelled possible explanations, caveat in grey."""
-    text = " ".join(card["finding"])
+    """Card body: bold headline, then the bullets."""
+    return f"**{card['headline']}**\n\n" + "\n".join(f"- {b}" for b in card["bullets"])
+
+
+def altitude_detail_markdown(card):
+    """Text of the 'More detail' expander: regression check, labelled possible
+    explanations, interval caveat in grey."""
+    text = ""
     if card.get("check"):
-        text += ("\n\n**Check with team strength controlled** (all seasons, "
-                 "analysis_regression.py): " + " ".join(card["check"]))
-    text += "\n\n**Possible explanations** (not tested by these numbers):\n"
+        text += ("**Check with team strength controlled** (all seasons, "
+                 "analysis_regression.py): " + " ".join(card["check"]) + "\n\n")
+    text += "**Possible explanations** (not tested by these numbers):\n"
     text += "".join(f"\n- {e}" for e in card["explanations"])
-    text += "\n\n:gray[" + " ".join(card["caveat"]) + "]"
+    if card["caveat"]:
+        text += "\n\n:gray[" + " ".join(card["caveat"]) + "]"
     return text
 
 
@@ -322,13 +424,13 @@ def altitude_markdown(card):
 def map_sentences(distance, reference):
     """Map card: what the travel query says, then that the map is for orientation."""
     lines = compare_groups(distance, "distance_band", reference)
-    body = [l for l in lines if l != CAVEAT]
+    body = list(lines)
     if body and body[0].startswith("No clear difference"):
         body[0] = ("Travel distance shows no clear association with home results: "
                    + body[0][len("No clear difference: "):])
     else:
         body[0] = "Travel distance: " + body[0][0].lower() + body[0][1:]
-    return body + ["The map is for orientation; the comparison is in the Travel tab.", CAVEAT]
+    return body + ["The map is for orientation; the comparison is in the Travel tab."]
 
 
 def first_sentence(lines):
@@ -366,3 +468,107 @@ def altitude_finding(card):
     if at is None:
         return first
     return first[:-1] + "; " + at[0].lower() + at[1:]
+
+
+def rain_status(rain, reference):
+    """Badge status of the heaviest rain band (label starting '3:')."""
+    hit = rain[rain["band"].astype(str).str.startswith("3:")]
+    if hit.empty:
+        return "few"
+    return _status_of([status(hit.iloc[0], reference)])
+
+
+# ------------------------------------------------------------------ findings headline
+def _join(items):
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+# How a group appears in the headline sentence: "home results {label} are ..."
+def _rain_label(g):
+    kind, _, rest = g.partition(" (")
+    rest = rest.rstrip(")")
+    return {"dry": "in dry weather", "light": f"in light rain ({rest})",
+            "rain": f"in rain of {rest}"}.get(kind, f"in {g}")
+
+
+HEADLINE_LABELS = {
+    "Travel distance": lambda g: f"against visitors who travelled {g}",
+    "Time zones": lambda g: "against visitors from the same time zone" if g == "same time zone"
+    else f"against visitors who crossed {g}",
+    "Temperature": lambda g: f"at a kickoff temperature of {g}",
+    "Rain": _rain_label,
+    "Wind": lambda g: f"in wind of {g}",
+}
+
+
+def findings_headline(by_season, conditions, card):
+    """Two or three sentences that answer the research question, from the same rules
+    as the finding cards.
+
+    by_season  OVERVIEW_BY_SEASON result (all teams)
+    conditions list of (topic, measure, df, label_col, reference); topic is the name in
+               the sentence ('Travel distance', 'time zones', 'weather'), several rows
+               may share a topic (temperature, rain and wind -> 'weather'); measure is a
+               key of HEADLINE_LABELS
+    card       altitude_card() result or None
+    """
+    lines = []
+    if by_season is not None and not by_season.empty:
+        first, last = by_season.iloc[0], by_season.iloc[-1]
+        f_s, l_s = int(first["season"]), int(last["season"])
+        g1, g2 = num(first["home_road_gap"]), num(last["home_road_gap"])
+        direction = trend_direction(by_season)
+        if len(by_season) == 1:
+            lines.append(f"In {f_s}, the home-road gap was {g1}.")
+        elif direction == "about the same":
+            lines.append(f"The home-road gap stayed about the same: {g1} in {f_s} and {g2} "
+                         f"in {l_s}.")
+        else:
+            verb = "fell" if direction == "lower" else "rose"
+            lines.append(f"Home advantage {verb} from a home-road gap of {g1} in {f_s} to {g2} "
+                         f"in {l_s}.")
+
+    topics, order = {}, []
+    for topic, measure, df, col, ref in conditions:
+        if topic not in topics:
+            topics[topic] = {"clear": [], "just": [], "compared": False}
+            order.append(topic)
+        if df is None or df.empty or ref is None:
+            continue
+        big = df[df["games"] >= MIN_GAMES]
+        if len(big) < 2:
+            continue
+        topics[topic]["compared"] = True
+        for _, r in big.iterrows():
+            st, margin = status(r, ref)
+            if st in ("above", "below"):
+                label = HEADLINE_LABELS[measure](band_label(r[col]))
+                key = "just" if margin < JUST_MARGIN else "clear"
+                topics[topic][key].append((label, st))
+    quiet = [t for t in order if topics[t]["compared"] and not topics[t]["clear"]]
+    loud = [t for t in order if topics[t]["clear"]]
+    clauses = []
+    if quiet:
+        names = _join([t if i == 0 else t[0].lower() + t[1:] for i, t in enumerate(quiet)])
+        clauses.append(f"{names} {'shows' if len(quiet) == 1 else 'show'} no clear association "
+                       "with home results")
+    just = [(label, st) for t in order for label, st in topics[t]["just"]]
+    clauses += [f"home results {label} are only just {'above' if st == 'above' else 'below'} "
+                "the average" for label, st in just]
+    if clauses:
+        text = "; ".join(clauses)
+        lines.append(text[0].upper() + text[1:] + ".")
+    if loud:
+        parts = [f"home results {label} are {'higher' if st == 'above' else 'lower'} than "
+                 "average" for t in loud for label, st in topics[t]["clear"]]
+        text = "; ".join(parts)
+        lines.append(text[0].upper() + text[1:] + ".")
+
+    if card:
+        f = card["facts"]
+        if f["away_rank"] and f["away_rank"] >= f["n_teams"] - 2 and f["home_side"] != "above":
+            lines.append("For altitude, Colorado stands out through weak away results rather "
+                         "than stronger home results.")
+        else:
+            lines.append(card["headline"])
+    return lines

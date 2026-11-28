@@ -16,7 +16,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from insights import MIN_GAMES, band_label, card_markdown
+from insights import BADGES, MIN_GAMES, band_label, card_markdown
 
 ACCENT = HOME = "#1F6F4A"
 AWAY = "#D9734E"
@@ -27,6 +27,7 @@ TEXT = "#22252A"
 BACKGROUND = "#FAFAF7"
 BACKGROUND_2 = "#F0F1EC"
 GRID = "#E2E4DE"
+BANNER_BG = "#E6F0EA"   # light accent tint behind the host-team banner (text 13:1)
 
 # Away-team travel direction: shape, never the home/away colors.
 DIRECTIONS = ["eastward", "westward", "none"]
@@ -36,12 +37,49 @@ FONT = "'Source Sans', 'Source Sans Pro', -apple-system, 'Segoe UI', sans-serif"
 ROW_HEIGHT = 40          # px per group row in dot-interval charts
 CHART_HEIGHT = 330       # px for line charts
 
-HOW_TO_READ = ("**How to read this chart:** each dot is the home team's points per game for one "
-               "group, and the line through it is an approximate 95% interval. The dashed line "
-               "is the average of all shown games. Groups whose line crosses the dashed line are "
-               f"not clearly different from it. Hollow grey dots have fewer than {MIN_GAMES} "
-               "games and are not compared. With many groups compared, one may stand out by "
-               "chance.")
+HOW_TO_READ = ("Each dot is the home team's points per game for one group, and the line "
+               "through it is an approximate 95% interval. The dashed line is the average of all "
+               "shown games. Groups whose line crosses the dashed line are not clearly different "
+               f"from it. Hollow grey dots have fewer than {MIN_GAMES} games and are not "
+               "compared. With many groups compared, one may stand out by chance.")
+
+
+def chart_heading(title, how=None, subtitle=None):
+    """Chart title as a Streamlit heading, with a small "How to read" popover right
+    next to it (how: markdown text). The Altair chart below is drawn without a title."""
+    left, right = st.columns([5, 1], vertical_alignment="bottom")
+    left.markdown(f"**{title}**" + (f"  \n:gray[{subtitle}]" if subtitle else ""))
+    if how:
+        with right.popover("ⓘ How to read"):
+            st.markdown(how)
+
+
+def badge(status):
+    """Small status badge (st.badge) for a finding; status is a key of BADGES or a
+    (text, colour) pair."""
+    text, color = BADGES[status] if isinstance(status, str) else status
+    st.badge(text, color=color)
+
+
+def selection_banner(text, filtered, on_reset=None):
+    """All teams: one slim grey pill under the subtitle. One host team: a bordered
+    banner with a light accent background and a "Show all teams" button."""
+    if not filtered:
+        st.badge(text, color="gray")
+        return
+    st.html(f"<style>.st-key-selection_banner {{background: {BANNER_BG}; "
+            f"border-color: {ACCENT} !important;}}</style>")
+    with st.container(border=True, key="selection_banner"):
+        left, right = st.columns([5, 1], vertical_alignment="center")
+        left.markdown(f"**{text}**")
+        right.button("Show all teams", on_click=on_reset, key="banner_reset", width="stretch")
+
+
+def _titled(chart, title, **props):
+    """Set the Altair title only if one is given (the app draws headings itself)."""
+    if title:
+        props["title"] = title
+    return chart.properties(**props)
 
 
 @alt.theme.register("mls_home_advantage", enable=True)
@@ -82,7 +120,7 @@ def x_domain(data, reference):
     return max(0.0, float(lo)), min(3.0, float(hi))
 
 
-def dot_interval_chart(df, group_col, title, reference, y_title=None, shape_col=None,
+def dot_interval_chart(df, group_col, title=None, reference=None, y_title=None, shape_col=None,
                        labels=None, reference_label="Average", dot_color=ACCENT):
     """Home PPG per group as a dot with its approximate 95% interval.
 
@@ -146,10 +184,11 @@ def dot_interval_chart(df, group_col, title, reference, y_title=None, shape_col=
                                         fontWeight=600, color=REFERENCE).encode(
         x="home_ppg:Q", y=alt.value(0), text="label:N")
 
-    return alt.layer(rules, ref_rule, dots, hollow, counts, ref_text).properties(
-        title=alt.TitleParams(title, offset=26),
-        height=alt.Step(ROW_HEIGHT),   # fixed row height; legend and axes add to it
-        padding={"left": 5, "top": 5, "right": 160, "bottom": 5})
+    return _titled(alt.layer(rules, ref_rule, dots, hollow, counts, ref_text),
+                   alt.TitleParams(title, offset=26) if title else None,
+                   height=alt.Step(ROW_HEIGHT),   # fixed row height; legend and axes add to it
+                   # top: room for the reference label above the plot
+                   padding={"left": 5, "top": 5 if title else 26, "right": 160, "bottom": 5})
 
 
 # ------------------------------------------------------------------ tables
@@ -203,10 +242,10 @@ def details(table=None, sql=(), label="Details: table and SQL"):
 
 
 def answer_card(question, lines, scope):
-    """Question heading, small grey scope line, bordered card with the answer.
+    """Question heading (###), small grey scope line, bordered card with the answer.
     lines=None (no games in the selection): heading and scope only; the tab then
     shows the "No games match" box instead of a card."""
-    st.subheader(question)
+    st.markdown(f"### {question}")
     st.caption(scope)
     if lines:
         with st.container(border=True):
@@ -214,7 +253,7 @@ def answer_card(question, lines, scope):
 
 
 # ------------------------------------------------------------------ season chart
-def season_chart(df, title, home_label="Home team", away_label="Away team", band=True,
+def season_chart(df, title=None, home_label="Home team", away_label="Away team", band=True,
                  height=CHART_HEIGHT, gap_label="Home-road gap"):
     """Home and away PPG by season on a numeric year axis. The periods before and
     after 2020-21 are separate line segments (no line from 2019 to 2022); the area
@@ -255,7 +294,7 @@ def season_chart(df, title, home_label="Home team", away_label="Away team", band
         layers.append(alt.Chart(gap_note).mark_text(angle=270, baseline="middle", fontSize=11,
                                                     color=REFERENCE).encode(
             x="season:Q", y=alt.value(height / 2), text="label:N"))
-    return alt.layer(*layers).properties(title=title, height=height)
+    return _titled(alt.layer(*layers), title, height=height)
 
 
 # ------------------------------------------------------------------ home vs away per team
@@ -316,11 +355,7 @@ def team_scatter(gaps, selected=None, gap_lines=(0.4, 0.6, 0.8, 1.0)):
     layers.append(alt.Chart(data[data["label"] != ""]).mark_text(
         align="left", dx=9, fontSize=12, color=TEXT).encode(
         x="away_ppg:Q", y="home_ppg:Q", text="label:N"))
-    return alt.layer(*layers).properties(
-        title=alt.TitleParams("Home vs away points per game by team",
-                              subtitle="Click a dot to open that team. Dashed lines: equal "
-                                       "home-road gaps."),
-        height=420)
+    return alt.layer(*layers).properties(height=420)
 
 
 def gap_ranking(gaps, selected=None):
@@ -351,11 +386,10 @@ def gap_ranking(gaps, selected=None):
         fontSize=11, align="left", dx=4).encode(y=y, x=x, text="value:N")
     neg = alt.Chart(data).transform_filter("datum.home_road_gap < 0").mark_text(
         fontSize=11, align="right", dx=-4).encode(y=y, x=x, text="value:N")
-    return alt.layer(bars, pos, neg).properties(
-        title="Home-road gap by team (largest first)", height=alt.Step(22))
+    return alt.layer(bars, pos, neg).properties(height=alt.Step(22))
 
 
-def home_away_dumbbell(rows, title):
+def home_away_dumbbell(rows, title=None):
     """Home and away PPG for a few rows (teams, league average), joined by a line;
     the gap as a label at the right. rows: name, home_ppg, away_ppg, games, gap (the
     gap from the query, not recomputed from the rounded PPG values)."""
@@ -381,8 +415,7 @@ def home_away_dumbbell(rows, title):
                  alt.Tooltip("gap:Q", title="Gap", format=".2f")])
     labels = alt.Chart(data).mark_text(align="left", dx=12).encode(
         y=y, x=alt.datum(x_hi), text="gap_label:N")
-    return alt.layer(rule, dots, labels).properties(
-        title=title, height=alt.Step(ROW_HEIGHT),
+    return _titled(alt.layer(rule, dots, labels), title, height=alt.Step(ROW_HEIGHT),
         padding={"left": 5, "top": 5, "right": 90, "bottom": 5})
 
 

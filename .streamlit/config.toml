@@ -7,3 +7,7 @@ primaryColor = "#1F6F4A"
 backgroundColor = "#FAFAF7"
 secondaryBackgroundColor = "#F0F1EC"
 textColor = "#22252A"
+
+[client]
+# Hide the Deploy button and the developer toolbar (demo)
+toolbarMode = "minimal"
