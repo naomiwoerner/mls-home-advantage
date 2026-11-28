@@ -84,7 +84,7 @@ python3 scripts/check_readonly.py        # read-only login: reads work, writes r
 python3 -m streamlit run app/app.py
 ```
 
-Opens in the browser (http://localhost:8501). The app connects with the read-only login (`READONLY_DATABASE_URL`) and sends every query live to PostgreSQL. Sidebar filters: season range and team. Sections: overview (home advantage by season), travel and time zones, altitude, weather (outdoor stadiums only), team explorer. Each section has a "Show SQL" box with the query it ran. Code: `app/app.py` (page), `app/queries.py` (SQL), `app/db.py` (connection and caching).
+Opens in the browser (http://localhost:8501). The app connects with the read-only login (`READONLY_DATABASE_URL`) and sends every query live to PostgreSQL. Sidebar filters: season range and host team. Tabs: Findings (short answer, one card per finding, regression chart from `notes/regression_report.txt`), Overview (home advantage by season), Travel, Time zones, Altitude, Weather (outdoor stadiums only), Map (stadiums and away trips) and Team explorer. Each chart has a "How to read" note and a "Details" box with the table and the exact SQL and parameters it ran. Code: `app/app.py` (page), `app/queries.py` (SQL), `app/insights.py` (rules for the generated text), `app/style.py` (colours and charts), `app/db.py` (connection and caching). Checks: `python3 tests/test_insights.py` (no database) and `python3 tests/smoke_app.py` (live database).
 
 ## Raw data in this repository
 
@@ -99,7 +99,8 @@ data/raw/        downloaded source files (never edited)
 data/manual/     manual stadium supplement
 scripts/         pipeline (01–06), shared rules (common.py), checks (inspect_*.py, check_readonly.py)
 sql/             schema.sql, views.sql, queries.sql, indexes.sql, readonly_access.sql
-app/             Streamlit app (app.py, queries.py, db.py)
+app/             Streamlit app (app.py, queries.py, insights.py, style.py, db.py)
+tests/           unit checks for the app text rules and a scripted app smoke test
 notes/           project status, research notes and findings, keys and constraints, ER diagram, check reports
 ```
 
