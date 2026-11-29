@@ -36,13 +36,13 @@ manual CSV ─────────────┘          (rules + checks) 
 
 ## Setup
 
-Requires Python 3.10+ and access to the project's PostgreSQL database.
+Requires Python 3.10+ (tested with 3.14) and access to the project's PostgreSQL database.
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate            # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-cp .env.example .env                 # then put the connection string in .env
+cp .env.example .env                 # then put the connection string(s) in .env
 ```
 
 `.env` holds two lines:
@@ -52,7 +52,7 @@ DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/postgres                  # ow
 READONLY_DATABASE_URL=postgresql://mls_readonly.REF:PASSWORD@HOST:5432/postgres  # read-only login: the app
 ```
 
-`.env` is in `.gitignore` and is never committed. The read-only login is set up with `sql/readonly_access.sql` (see the comments in that file).
+The app and the checks in `tests/` only need `READONLY_DATABASE_URL`; `DATABASE_URL` is only used by the pipeline scripts. `.env` is in `.gitignore` and is never committed. The read-only login is set up with `sql/readonly_access.sql` (see the comments in that file).
 
 ## Run
 
