@@ -60,7 +60,8 @@ WEATHER_LINE = {
 }
 # Overview trend card (start of the text). Atlanta: the last value is negative.
 TREND = {"host Atlanta United FC": (
-    "Atlanta United FC earned 2.12 points per game at home in 2017 and 1.18 in 2025 (0.94 "
+    "Atlanta United FC earned 1.82 points per game at home: won 52.1%, drew 26.1% and lost "
+    "21.8% of its home games. Atlanta United FC earned 2.12 points per game at home in 2017 and 1.18 in 2025 (0.94 "
     "lower). Home minus visitors (points per game in the same games) went from 1.41 to "
     "\u22120.18 (visitors earned more points than Atlanta United FC in those games).")}
 # Selection banner under the title: a grey pill for all teams, bold text in the
@@ -302,7 +303,7 @@ def main(verbose):
         else:
             print(f"OK    map, {team}: legend {items}, {len(arcs)} arcs, "
                   f"{away_games} trips" + (f", {check[1]}" if check else ""))
-    # Overview: wins, draws and losses under the metrics; scale line in "How to read"
+    # Overview: wins, draws and losses as the first sentence of the trend card; scale line in "How to read"
     for team, want in [("All teams", "Home teams earned 1.72 points per game: they won 49.0%, "
                                      "drew 24.7% and lost 26.3% of their games."),
                        ("Atlanta United FC", "Atlanta United FC earned 1.82 points per game at "
@@ -310,6 +311,8 @@ def main(verbose):
                                              "home games.")]:
         at = run((2017, 2025), team)
         md = [m.value for m in at.tabs[1].markdown]
+        # first sentence of the trend card (above the metrics)
+        md = [m.split(". ")[0] + "." for m in md if m.startswith(want.split(":")[0])]
         scale = [m.value for m in at.markdown if "home games per season, so 0.1 points" in m.value]
         if want not in md:
             fail(f"overview results sentence, {team}: {[m for m in md if 'earned' in m]}")

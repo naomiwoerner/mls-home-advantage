@@ -280,8 +280,10 @@ with tab_overview:
         no_games()
     else:
         with st.container(border=True):
-            st.markdown(" ".join(ins.trend_sentences(
-                by_season, None if team_id is None else team_choice)))
+            host = None if team_id is None else team_choice
+            # won/drew/lost first (PPG translated), then the trend
+            st.markdown(" ".join([ins.results_sentence(totals, host)]
+                                 + ins.trend_sentences(by_season, host)))
         first, last = by_season.iloc[0], by_season.iloc[-1]
         gap_change = float(last["home_road_gap"]) - float(first["home_road_gap"])
         # All teams: home-road gap. One host team: its home PPG minus its visitors' PPG in
@@ -303,7 +305,6 @@ with tab_overview:
                           "Its home-road gap (home PPG minus its own away PPG) is in the Team "
                           "explorer.") + " The small line shows the value in the first season of "
                          "the selection.")
-        st.markdown(ins.results_sentence(totals, None if team_id is None else team_choice))
         sty.chart_heading(
             chart_title("Home and away points per game by season",
                         "{team}: home and visitors' points per game by season"),
