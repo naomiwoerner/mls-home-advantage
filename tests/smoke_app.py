@@ -59,9 +59,13 @@ WEATHER_LINE = {
     "2024 only": "459 outdoor games",
 }
 # Overview trend card (start of the text). Atlanta: the last value is negative.
-TREND = {"host Atlanta United FC": (
+TREND = {"all seasons, all teams": (
+    "Home teams earned 1.72 points per game: they won 49.0%, drew 24.7% and lost 26.3% of "
+    "their games. In 2017 they earned 1.91 points per game at home, in 2025 1.56 (0.35 lower). "
+    "The home-road gap (home minus away points per game) went from 1.06 to 0.38."),
+         "host Atlanta United FC": (
     "Atlanta United FC earned 1.82 points per game at home: won 52.1%, drew 26.1% and lost "
-    "21.8% of its home games. Atlanta United FC earned 2.12 points per game at home in 2017 and 1.18 in 2025 (0.94 "
+    "21.8% of its home games. In 2017 it earned 2.12 points per game at home, in 2025 1.18 (0.94 "
     "lower). Home minus visitors (points per game in the same games) went from 1.41 to "
     "\u22120.18 (visitors earned more points than Atlanta United FC in those games).")}
 # Selection banner under the title: a grey pill for all teams, bold text in the

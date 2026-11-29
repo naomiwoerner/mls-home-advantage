@@ -283,7 +283,7 @@ with tab_overview:
             host = None if team_id is None else team_choice
             # won/drew/lost first (PPG translated), then the trend
             st.markdown(" ".join([ins.results_sentence(totals, host)]
-                                 + ins.trend_sentences(by_season, host)))
+                                 + ins.trend_sentences(by_season, host, after_results=True)))
         first, last = by_season.iloc[0], by_season.iloc[-1]
         gap_change = float(last["home_road_gap"]) - float(first["home_road_gap"])
         # All teams: home-road gap. One host team: its home PPG minus its visitors' PPG in

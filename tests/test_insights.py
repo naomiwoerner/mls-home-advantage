@@ -138,6 +138,11 @@ def test_trend_sentences():
                        "away_ppg": [0.85, 0.96, 1.18], "home_road_gap": [1.06, 0.87, 0.38]})
     lines = ins.trend_sentences(df)
     assert lines[0] == "Home teams earned 1.91 points per game in 2017 and 1.56 in 2025 (0.35 lower).", lines
+    # Overview: after results_sentence() the season sentence says "they" / "it"
+    assert ins.trend_sentences(df, after_results=True)[0] == (
+        "In 2017 they earned 1.91 points per game at home, in 2025 1.56 (0.35 lower).")
+    assert ins.trend_sentences(df, host="Atlanta United FC", after_results=True)[0] == (
+        "In 2017 it earned 1.91 points per game at home, in 2025 1.56 (0.35 lower).")
     assert lines[1] == ("The home-road gap (home minus away points per game) went from 1.06 to "
                         "0.38."), lines
     assert lines[2] == "Seasons 2020 and 2021 are not in the data."

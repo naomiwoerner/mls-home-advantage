@@ -171,10 +171,12 @@ def _status_words(st, margin):
 
 
 # ------------------------------------------------------------------ overview trend
-def trend_sentences(by_season, host=None):
+def trend_sentences(by_season, host=None, after_results=False):
     """Overview card: first vs last season of the selection (home PPG and gap).
     by_season: OVERVIEW_BY_SEASON result (season, home_ppg, away_ppg, home_road_gap).
-    host: team name when the selection is one host team's games, else None."""
+    host: team name when the selection is one host team's games, else None.
+    after_results: the card already starts with results_sentence() (Overview), so the
+    season sentence says "they" / "it" instead of naming the teams again."""
     who = "home teams" if host is None else host
     at_home = "" if host is None else " at home"
     visitors = "away teams" if host is None else "its visitors"
@@ -195,9 +197,14 @@ def trend_sentences(by_season, host=None):
     f_s, l_s = int(first["season"]), int(last["season"])
     change = float(last["home_ppg"]) - float(first["home_ppg"])
     direction = ("lower" if change < 0 else "higher") if abs(change) >= 0.005 else "the same"
-    lines = [f"{who[0].upper() + who[1:]} earned {first['home_ppg']:.2f} points per game{at_home} in {f_s} and "
-             f"{last['home_ppg']:.2f} in {l_s}"
-             + ("." if direction == "the same" else f" ({abs(change):.2f} {direction}).")]
+    tail = "." if direction == "the same" else f" ({abs(change):.2f} {direction})."
+    if after_results:
+        # starts with the seasons, so it does not repeat the opening of results_sentence()
+        lines = [f"In {f_s} {'they' if host is None else 'it'} earned {first['home_ppg']:.2f} "
+                 f"points per game at home, in {l_s} {last['home_ppg']:.2f}" + tail]
+    else:
+        lines = [f"{who[0].upper() + who[1:]} earned {first['home_ppg']:.2f} points per game"
+                 f"{at_home} in {f_s} and {last['home_ppg']:.2f} in {l_s}" + tail]
     if host is None:
         lines.append(f"The home-road gap (home minus away points per game) went from "
                      f"{num(first['home_road_gap'])} to {num(last['home_road_gap'])}{neg}.")
