@@ -181,7 +181,7 @@ def main(verbose):
                     print(f"        card   [{tab}{' / ' + measure if tab.startswith('Weather') else ''}] "
                           f"{card.splitlines()[0]}")
 
-    # Team explorer: pick a team in the tab's own selectbox (host team stays "All teams")
+    # Team explorer: pick a team in the tab's own selectbox (the sidebar host team follows)
     at = run((2017, 2025), "All teams")
     at.selectbox(key="explorer_team").set_value("Colorado Rapids").run()
     if at.exception:
@@ -192,8 +192,10 @@ def main(verbose):
                 "Gap rank": "1 of 29"}
         if found != want:
             fail(f"explorer Colorado Rapids: {found}, expected {want}")
+        elif at.session_state["host_team"] != "Colorado Rapids":
+            fail(f"explorer -> sidebar: host team is {at.session_state['host_team']}")
         else:
-            print(f"OK    explorer Colorado Rapids (picked in the tab): {found}")
+            print(f"OK    explorer Colorado Rapids (picked in the tab, sidebar follows): {found}")
     # Few-games rule: San Diego FC (17 home games) is not ranked and marked in both charts
     at = run((2017, 2025), "All teams")
     at.selectbox(key="explorer_team").set_value("San Diego FC").run()
@@ -208,10 +210,26 @@ def main(verbose):
         print(f"OK    San Diego FC not ranked (gap rank '\u2013', gap {found.get('Home-road gap')}), "
               f"'few games' in scatter and ranking")
 
-    # Banner button "Show all teams" resets the host team
+    # Sidebar and Team explorer stay in sync both ways; "All teams" <-> "Choose a team"
+    at = run((2017, 2025), "Seattle Sounders FC")
+    steps = [("sidebar Seattle", at.session_state["explorer_team"], "Seattle Sounders FC")]
+    at.selectbox(key="explorer_team").set_value("Choose a team").run()
+    steps.append(("explorer default", at.session_state["host_team"], "All teams"))
+    at.sidebar.selectbox[0].set_value("Austin FC").run()
+    steps.append(("sidebar Austin", at.selectbox(key="explorer_team").value, "Austin FC"))
+    at.sidebar.selectbox[0].set_value("All teams").run()
+    steps.append(("sidebar All teams", at.session_state["explorer_team"], "Choose a team"))
+    bad = [f"{name}: {got!r} (expected {want!r})" for name, got, want in steps if got != want]
+    if at.exception or bad:
+        fail("team sync: " + "; ".join(bad))
+    else:
+        print("OK    sidebar and Team explorer stay in sync (4 steps, both directions)")
+
+    # Banner button "Show all teams" resets the host team (and the explorer to its default)
     at = run((2017, 2025), "Austin FC")
     at.button(key="banner_reset").click().run()
     if at.exception or at.session_state["host_team"] != "All teams" or \
+            at.session_state["explorer_team"] != "Choose a team" or \
             ":gray-badge[All teams · 2017–2025]" not in [m.value for m in at.markdown]:
         fail(f"banner reset: host team is {at.session_state['host_team']}")
     else:

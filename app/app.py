@@ -34,11 +34,40 @@ teams = run_query(q.TEAMS)
 team_names = teams["team_name"].tolist()
 team_ids = dict(zip(teams["team_name"], teams["team_id"]))
 ALL_TEAMS = "All teams"
+NO_TEAM = "Choose a team"      # Team explorer default (it has no "All teams" option)
+
+
+# The sidebar host team ("host_team") and the Team explorer team ("explorer_team") are
+# two widgets, so they cannot share a key; these callbacks keep them in sync. Callbacks
+# run before the script, so they may set the other widget's state. "All teams" in the
+# sidebar <-> the explorer's default "Choose a team".
+def sync_from_host():
+    """Sidebar changed: the explorer shows the same team (or its default)."""
+    host = st.session_state["host_team"]
+    st.session_state["explorer_team"] = NO_TEAM if host == ALL_TEAMS else host
+
+
+def sync_from_explorer():
+    """Explorer changed: the sidebar filters to the same team (or all teams)."""
+    team = st.session_state["explorer_team"]
+    st.session_state["host_team"] = ALL_TEAMS if team == NO_TEAM else team
+
+
+def sync_from_scatter():
+    """Click on a dot in the explorer scatter: pick that team in both widgets."""
+    try:
+        picked = st.session_state["team_scatter"]["selection"]["pick"][0]["team_name"]
+    except (KeyError, IndexError, TypeError):
+        return
+    if picked in team_ids:
+        st.session_state["explorer_team"] = picked
+        st.session_state["host_team"] = picked
 
 
 def show_all_teams():
     """Banner button callback: reset the host team (runs before the sidebar is drawn)."""
     st.session_state["host_team"] = ALL_TEAMS
+    sync_from_host()
 
 
 with st.sidebar:
@@ -47,7 +76,7 @@ with st.sidebar:
         "Seasons", options=seasons, value=(seasons[0], seasons[-1]),
         help="2020 and 2021 (COVID seasons) are not part of the data.")
     team_choice = st.selectbox(
-        "Host team", [ALL_TEAMS] + team_names, key="host_team",
+        "Host team", [ALL_TEAMS] + team_names, key="host_team", on_change=sync_from_host,
         help="Limits the Overview, Travel, Time zones, Altitude and Weather tabs to the games "
              "this team hosted.")
     st.divider()
@@ -139,23 +168,10 @@ def tz_groups(tz):
 
 
 # ------------------------------------------------------------------ explorer team
-# The team shown in the Team explorer and on the Map. Decided before any widget is
-# drawn (Streamlit does not allow changing a widget's state after it is created):
-#   1. a new host team in the sidebar -> follow it
-#   2. a new click on a dot in the explorer scatter (previous run) -> that team
-NO_TEAM = "Choose a team"
-host_name = team_choice if team_id is not None else None
-if st.session_state.get("_host_seen", "unset") != host_name:
-    st.session_state["explorer_team"] = host_name or NO_TEAM
-    st.session_state["_host_seen"] = host_name
-try:
-    picked = st.session_state["team_scatter"]["selection"]["pick"][0]["team_name"]
-except (KeyError, IndexError, TypeError):
-    picked = None
-if picked != st.session_state.get("_pick_seen"):
-    st.session_state["_pick_seen"] = picked
-    if picked in team_ids:
-        st.session_state["explorer_team"] = picked
+# The team shown in the Team explorer. Kept in sync with the sidebar host team by
+# the callbacks above; on the first run it starts from the sidebar's value.
+if "explorer_team" not in st.session_state:
+    st.session_state["explorer_team"] = team_choice if team_id is not None else NO_TEAM
 explorer_name = st.session_state.get("explorer_team", NO_TEAM)
 explorer_id = team_ids.get(explorer_name)
 
@@ -469,35 +485,35 @@ with tab_map:
     if stadiums.empty:
         no_games()
     else:
-        trips = (run_query(q.MAP_TRIPS, {**params, "team": explorer_id})
-                 if explorer_id is not None else None)
+        # arcs: away trips of the host team (the sidebar and the Team explorer stay in sync)
+        trips = run_query(q.MAP_TRIPS, params) if team_id is not None else None
         show_trips = trips is not None and not trips.empty
         # Title line: what the circles cover and whose arcs are shown
         stadium_text = (f"all games {season_text}" if team_id is None else
                         f"games hosted by {team_choice} {host_season_text}")
         if show_trips:
-            source = "host team" if explorer_name == team_choice else "chosen in the Team explorer"
-            arc_text = f"away trips of {explorer_name} ({source})"
-        elif explorer_id is not None:
-            arc_text = f"{explorer_name} has no away games in {season_text}"
+            arc_text = f"away trips of {team_choice} (host team)"
+        elif team_id is not None:
+            arc_text = f"{team_choice} has no away games in {season_text}"
         else:
-            arc_text = "choose a team in the Team explorer to see its away trips"
+            arc_text = "choose a host team to see its away trips"
         st.markdown(f"**Stadiums:** {stadium_text} · **Arcs:** {arc_text}")
-        deck, gap_legend = sty.stadium_map(stadiums, trips, explorer_name)
+        deck, gap_legend = sty.stadium_map(stadiums, trips, team_choice)
         st.html(sty.map_legend_html(gap_legend, int(stadiums["games"].max()),
-                                    explorer_name if show_trips else None))
+                                    team_choice if show_trips else None))
         st.pydeck_chart(deck, height=560)
         st.caption("Gap at the stadium: home PPG there minus the home team's away PPG in the "
                    "selected seasons. Colour steps: quarters of the stadiums with enough games "
-                   "(with fewer than four, one colour per value). One arc per stadium visited, "
-                   "drawn from the team's most recent home base; the distance is the actual "
-                   "trip. Hover a circle or arc for details.")
+                   "(with fewer than four, one colour per value). Arcs: away trips of the host team "
+                   "(set in the sidebar, in the Team explorer or by clicking a dot in its chart), "
+                   "one arc per stadium visited, drawn from the team's most recent home base; the "
+                   "distance is the actual trip. Hover a circle or arc for details.")
         table = stadiums.drop(columns=["stadium_id", "latitude", "longitude"]).rename(columns={
             "stadium": "Stadium", "city": "City", "home_team": "Home team", "games": "Games",
             "home_ppg": "Home PPG", "team_away_ppg": "Team away PPG", "gap": "Gap"})
         queries = [(q.MAP_STADIUMS, params)]
         if trips is not None:
-            queries.append((q.MAP_TRIPS, {**params, "team": explorer_id}))
+            queries.append((q.MAP_TRIPS, params))
         sty.details(table, queries)
         if show_trips:
             sty.details(trips.assign(seasons=trips["seasons"].map(ins.season_list))[
@@ -506,7 +522,7 @@ with tab_map:
                 "destination": "Destination", "destination_city": "City", "trips": "Trips",
                 "seasons": "Seasons", "avg_km": "Avg. km", "away_ppg": "Away PPG",
                 "origin": "Arc from"}),
-                label=f"Details: away trips of {explorer_name}")
+                label=f"Details: away trips of {team_choice}")
 
 # ------------------------------------------------------------------ team explorer
 with tab_team:
@@ -534,7 +550,7 @@ with tab_team:
                 "recently). Labelled: Colorado, Real Salt Lake, the chosen team and the two "
                 "teams with the highest away and the highest home points per game.")
         sty.show_chart(sty.team_scatter(gaps, selected=shown),
-                       key="team_scatter", on_select="rerun", selection_mode="pick")
+                       key="team_scatter", on_select=sync_from_scatter, selection_mode="pick")
         with st.expander("Ranking: home-road gap by team (largest first)"):
             sty.show_chart(sty.gap_ranking(gaps, selected=shown))
         sty.details(gaps[["gap_rank", "team_name", "games", "home_games", "home_ppg", "away_ppg",
@@ -546,7 +562,9 @@ with tab_team:
                     label="Details: all teams (table and SQL)")
 
     picker, _ = st.columns([1, 2])
-    explorer_team = picker.selectbox("Team", [NO_TEAM] + team_names, key="explorer_team")
+    explorer_team = picker.selectbox("Team", [NO_TEAM] + team_names, key="explorer_team",
+                                     on_change=sync_from_explorer,
+                                     help="Also sets the host team in the sidebar.")
     ex_id = team_ids.get(explorer_team)
     ex_params = {**params, "team": ex_id}
 
