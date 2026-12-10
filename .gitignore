@@ -22,3 +22,6 @@ Icon?
 
 # Streamlit secrets (the read-only login can live here instead of .env)
 .streamlit/secrets.toml
+
+# video files and scripts (the video is on YouTube; not part of the repo)
+video/
