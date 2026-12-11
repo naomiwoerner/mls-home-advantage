@@ -93,6 +93,8 @@ manual CSV ───────────────────────
 
 Four tables in third normal form (3NF):
 
+Diagram source: [`notes/er_diagram.mmd`](notes/er_diagram.mmd); image for the report: [`notes/er_diagram.png`](notes/er_diagram.png).
+
 ```mermaid
 erDiagram
     TEAM ||--o{ GAME : "hosts (home_team_id)"
@@ -117,23 +119,23 @@ erDiagram
     }
     GAME {
         text game_id PK
-        int season "not 2020 or 2021"
+        int season "NOT NULL, not 2020 or 2021"
         timestamptz kickoff_utc "NOT NULL"
-        text home_team_id FK "NOT NULL, differs from away"
-        text away_team_id FK "NOT NULL"
-        text stadium_id FK "NOT NULL"
-        int home_score ">= 0"
-        int away_score ">= 0"
-        int attendance "NULL if not recorded"
+        text home_team_id FK "team, NOT NULL"
+        text away_team_id FK "team, NOT NULL, differs from home"
+        text stadium_id FK "stadium, NOT NULL"
+        int home_score "NOT NULL, >= 0"
+        int away_score "NOT NULL, >= 0"
+        int attendance ">= 0, NULL if not recorded"
         boolean stadium_imputed "NOT NULL"
     }
     GAME_WEATHER {
-        text game_id PK, FK
+        text game_id PK, FK "game"
         float temperature_c "NOT NULL"
-        float humidity_pct "0 to 100"
+        float humidity_pct "NOT NULL, 0 to 100"
         float apparent_temp_c "NOT NULL"
-        float precipitation_mm ">= 0"
-        float wind_kmh ">= 0"
+        float precipitation_mm "NOT NULL, >= 0"
+        float wind_kmh "NOT NULL, >= 0"
     }
 ```
 
