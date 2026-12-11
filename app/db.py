@@ -34,7 +34,7 @@ def _connection_string():
     url = os.environ.get("READONLY_DATABASE_URL")
     if not url:
         st.error("READONLY_DATABASE_URL is not set. Add it to the .env file in the "
-                 "project folder (see notes/step7_changes.md), then reload this page.")
+                 "project folder (see README, section 7), then reload this page.")
         st.stop()
     return url
 

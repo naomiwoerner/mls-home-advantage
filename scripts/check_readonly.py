@@ -50,7 +50,7 @@ def main():
     load_dotenv()
     url = os.environ.get("READONLY_DATABASE_URL")
     if not url:
-        print("SKIP: READONLY_DATABASE_URL is not set in .env (see notes/step7_changes.md)")
+        print("SKIP: READONLY_DATABASE_URL is not set in .env (see README, section 7)")
         return 0
 
     lines, ok = [], True

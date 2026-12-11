@@ -47,7 +47,7 @@ READONLY_SQL = "sql/readonly_access.sql"
 
 # Expected values after a full rebuild from the raw files (Nov 19 load).
 # If a change to the data rules is intended, update these numbers and note why
-# in notes/project_status.md.
+# in the commit message.
 EXPECTED = {
     "teams":                       ("SELECT COUNT(*) FROM team", 30),
     "stadiums":                    ("SELECT COUNT(*) FROM stadium", 47),

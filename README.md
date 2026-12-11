@@ -303,10 +303,10 @@ scripts/         pipeline (01–06, run_pipeline.py), shared rules (common.py, t
 tests/           unit checks for the app text and a scripted app smoke test
 data/raw/        downloaded source files (never edited; weather_hourly.csv and data/processed/ are rebuilt by the pipeline)
 data/manual/     manual stadium supplement with sources
-notes/           research notes and findings, keys and constraints, ER diagram, check and EXPLAIN reports, project status
+notes/           research notes and findings, keys and constraints, ER diagram, check and EXPLAIN reports
 ```
 
-Course deliverables from earlier milestones are in the root: `Database Comparison.xlsx`, `Project Data Readiness Check`, `Final_Project_Plan.pdf` and `Final_Project_Guide.pdf`.
+Course deliverables from earlier milestones are in the root: `Database Comparison.xlsx`, `Project Data Readiness Check` and `Final_Project_Plan.pdf`.
 
 ---
 

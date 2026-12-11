@@ -8,7 +8,7 @@ project folder:
 
 For each combination it checks that the app runs without an exception and that
 a few key numbers match the expected values (EXPECTED below, the values in
-notes/step7_changes.md and notes/step8_changes.md).
+README.md).
 """
 import sys
 from pathlib import Path
