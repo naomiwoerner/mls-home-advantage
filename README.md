@@ -280,15 +280,17 @@ python3 tests/test_insights.py    # unit checks of the app's text rules (no data
 python3 tests/smoke_app.py        # runs the app against the live database
 ```
 
-### Pipeline (owner login only)
+### Pipeline (rebuilding the database)
 
-Rebuilding the database needs the owner login (`DATABASE_URL` in `.env`), which we do not share. Instead, the commands and their outputs are documented in `notes/`.
+Rebuilding our database needs our owner login (`DATABASE_URL` in `.env`), which we do not share. The commands and their outputs are documented in `notes/`. You can also build your own copy of the database (see below).
 
 ```bash
 python3 scripts/run_pipeline.py                   # transform, load, views, indexes, queries, count check
 python3 scripts/run_pipeline.py --reset --checks  # rebuild from scratch, plus Python cross-checks
 python3 scripts/run_pipeline.py --download        # also re-download the raw data first (about 10 min)
 ```
+
+**Running it with your own database:** create an empty PostgreSQL database (for example a free Supabase project, or PostgreSQL on your own computer) and put its connection string in `.env` as both `DATABASE_URL` and `READONLY_DATABASE_URL`. Then run `python3 scripts/run_pipeline.py --reset` to build all tables, views and indexes from the raw files in `data/raw/` (about 10 seconds), and start the app as above. Tested on an empty PostgreSQL 16 database.
 
 Single steps: `04_transform.py` (raw → `data/processed/`), `05_load.py [--reset]`, `06_run_queries.py`, `inspect_conditions.py`, `inspect_findings.py`, `inspect_step6.py`, `analysis_regression.py`, `explain_step6.py` and `check_readonly.py`, all in `scripts/`. The read-only role is created with `sql/readonly_access.sql`.
 
