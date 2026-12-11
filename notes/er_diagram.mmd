@@ -21,25 +21,25 @@ erDiagram
         float elevation_m
         text timezone "NOT NULL, IANA name"
         boolean roof "NOT NULL"
-        text turf
+        boolean turf
     }
     GAME {
         text game_id PK
-        int season "not 2020 or 2021"
-        timestamp kickoff_utc "NOT NULL"
+        int season "NOT NULL, not 2020 or 2021"
+        timestamptz kickoff_utc "NOT NULL"
         text home_team_id FK "team, NOT NULL"
         text away_team_id FK "team, NOT NULL, differs from home"
         text stadium_id FK "stadium, NOT NULL"
-        int home_score ">= 0"
-        int away_score ">= 0"
-        int attendance "NULL if not recorded"
+        int home_score "NOT NULL, >= 0"
+        int away_score "NOT NULL, >= 0"
+        int attendance ">= 0, NULL if not recorded"
         boolean stadium_imputed "NOT NULL"
     }
     GAME_WEATHER {
         text game_id PK, FK "game"
         float temperature_c "NOT NULL"
-        float humidity_pct "0 to 100"
+        float humidity_pct "NOT NULL, 0 to 100"
         float apparent_temp_c "NOT NULL"
-        float precipitation_mm ">= 0"
-        float wind_kmh ">= 0"
+        float precipitation_mm "NOT NULL, >= 0"
+        float wind_kmh "NOT NULL, >= 0"
     }
